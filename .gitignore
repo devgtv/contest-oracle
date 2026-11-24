@@ -13,6 +13,7 @@ venv/
 # Runtime data written by the bot
 server_channels.json
 sent_contests.json
+sent_reminders.json
 reaction_messages.json
 
 # Editors / OS

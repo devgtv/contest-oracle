@@ -3,6 +3,7 @@ import datetime
 from contests import (
     classify_contest,
     contest_url,
+    filter_reminders_due,
     filter_upcoming,
     format_announcement,
     format_discord_timestamp,
@@ -91,3 +92,20 @@ def test_missing_start_time_fallbacks():
     assert contest_url(contest) == "https://codeforces.com/contest/99"
     sorted_list = sort_by_start_time([(make_contest(cid=1, start=200), "🔵"), (contest, "🔵")])
     assert [c["id"] for c, _ in sorted_list] == [99, 1]
+
+
+def test_filter_reminders_due_boundaries():
+    now = 1_700_000_000
+    contests = [
+        (make_contest(cid=1, start=now), "🔵"),  # already starting now (0s left -> excluded)
+        (make_contest(cid=2, start=now - 60), "🔵"),  # in the past -> excluded
+        (make_contest(cid=3, start=now + 1800), "🟢"),  # 30m away -> due
+        (make_contest(cid=4, start=now + 3600), "🟡"),  # exact 60m boundary -> due
+        (make_contest(cid=5, start=now + 3601), "🔵"),  # 60m+1s away -> excluded
+        (make_contest(cid=6, start=now + 600), "🟢"),  # already reminded -> excluded
+        ({"id": 7, "name": "No time (Div. 2)"}, "🔵"),  # missing startTimeSeconds -> excluded
+    ]
+    due = filter_reminders_due(contests, now_ts=now, reminder_minutes=60, already_reminded=[6])
+    assert [c["id"] for c, _ in due] == [3, 4]
+    assert filter_reminders_due(contests, now_ts=now, reminder_minutes=0, already_reminded=[]) == []
+    assert filter_reminders_due(contests, now_ts=now, reminder_minutes=-5, already_reminded=[]) == []

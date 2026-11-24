@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import time
 from pathlib import Path
 
 import discord
@@ -14,6 +15,7 @@ from contests import (
     REACTION_EMOJIS,
     ROLE_NAMES,
     contest_url,
+    filter_reminders_due,
     filter_upcoming,
     format_discord_timestamp,
     format_duration,
@@ -39,7 +41,22 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "."))
 
 SERVER_CHANNELS_FILE = "server_channels.json"
 SENT_CONTESTS_FILE = "sent_contests.json"
+SENT_REMINDERS_FILE = "sent_reminders.json"
 REACTION_MESSAGES_FILE = "reaction_messages.json"
+DEFAULT_REMINDER_MINUTES = 60
+
+
+def get_reminder_minutes() -> int:
+    raw = os.environ.get("REMINDER_MINUTES", str(DEFAULT_REMINDER_MINUTES)).strip()
+    if not raw:
+        return DEFAULT_REMINDER_MINUTES
+    try:
+        minutes = int(raw)
+    except ValueError:
+        log.warning("Invalid REMINDER_MINUTES=%r; falling back to %s.", raw, DEFAULT_REMINDER_MINUTES)
+        return DEFAULT_REMINDER_MINUTES
+    return max(0, minutes)
+
 
 # ===============================
 # INTENTS
@@ -58,6 +75,7 @@ tree = app_commands.CommandTree(bot)
 # ===============================
 SERVER_CHANNELS: dict[str, int] = {}
 SENT_CONTESTS: dict[str, list[int]] = {}
+SENT_REMINDERS: dict[str, list[int]] = {}
 REACTION_MESSAGES: dict[str, int] = {}
 
 
@@ -69,6 +87,9 @@ def load_state(data_dir: Path | None = None) -> None:
 
     SENT_CONTESTS.clear()
     SENT_CONTESTS.update(load_json_dict(base / SENT_CONTESTS_FILE))
+
+    SENT_REMINDERS.clear()
+    SENT_REMINDERS.update(load_json_dict(base / SENT_REMINDERS_FILE))
 
     REACTION_MESSAGES.clear()
     REACTION_MESSAGES.update(load_json_dict(base / REACTION_MESSAGES_FILE))
@@ -82,6 +103,11 @@ def save_server_channels(data_dir: Path | None = None) -> None:
 def save_sent_contests(data_dir: Path | None = None) -> None:
     base = data_dir if data_dir is not None else DATA_DIR
     save_json_dict(base / SENT_CONTESTS_FILE, SENT_CONTESTS)
+
+
+def save_sent_reminders(data_dir: Path | None = None) -> None:
+    base = data_dir if data_dir is not None else DATA_DIR
+    save_json_dict(base / SENT_REMINDERS_FILE, SENT_REMINDERS)
 
 
 def save_reaction_messages(data_dir: Path | None = None) -> None:
@@ -177,7 +203,14 @@ def build_contest_embed(contest: dict, emoji: str, *, title_prefix: str = "📢 
     return embed
 
 
-async def notify_guild(guild_id, channel_id, contests):
+async def notify_guild(
+    guild_id,
+    channel_id,
+    contests,
+    *,
+    now_ts: int | None = None,
+    reminder_minutes: int | None = None,
+):
     guild = bot.get_guild(int(guild_id))
     if not guild:
         log.warning("Guild %s not found", guild_id)
@@ -188,7 +221,12 @@ async def notify_guild(guild_id, channel_id, contests):
         log.warning("Channel %s not found in %s", channel_id, guild.name)
         return
 
-    sent_for_server = SENT_CONTESTS.get(str(guild_id), [])
+    guild_key = str(guild_id)
+    sent_for_server = SENT_CONTESTS.get(guild_key, [])
+    reminded_for_server = SENT_REMINDERS.get(guild_key, [])
+    current_ts = int(time.time()) if now_ts is None else now_ts
+    lead_minutes = get_reminder_minutes() if reminder_minutes is None else reminder_minutes
+    newly_announced: set[int] = set()
 
     for c, emoji in contests:
         contest_id = c["id"]
@@ -211,8 +249,45 @@ async def notify_guild(guild_id, channel_id, contests):
             continue
 
         sent_for_server.append(contest_id)
-        SENT_CONTESTS[str(guild_id)] = sent_for_server
+        SENT_CONTESTS[guild_key] = sent_for_server
         save_sent_contests()
+        newly_announced.add(contest_id)
+
+        start_ts = c.get("startTimeSeconds")
+        if lead_minutes > 0 and start_ts is not None and 0 < (start_ts - current_ts) <= lead_minutes * 60:
+            if contest_id not in reminded_for_server:
+                reminded_for_server.append(contest_id)
+                SENT_REMINDERS[guild_key] = reminded_for_server
+                save_sent_reminders()
+
+    due_reminders = filter_reminders_due(contests, current_ts, lead_minutes, reminded_for_server)
+    for c, emoji in due_reminders:
+        contest_id = c["id"]
+        if contest_id in newly_announced:
+            continue
+
+        role_id = await resolve_guild_role_id(guild, emoji)
+        content = f"<@&{role_id}>" if role_id else None
+        embed = build_contest_embed(
+            c,
+            emoji,
+            title_prefix=f"⏰ Contest starting soon ({format_discord_timestamp(c, 'R')})!",
+        )
+
+        log.info("[%s] Sending reminder for contest: %s to channel: %s", guild.name, c["name"], channel.name)
+        try:
+            await channel.send(
+                content=content,
+                embed=embed,
+                allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
+            )
+        except discord.HTTPException as e:
+            log.warning("[%s] Failed to send reminder for contest %s: %s", guild.name, contest_id, e)
+            continue
+
+        reminded_for_server.append(contest_id)
+        SENT_REMINDERS[guild_key] = reminded_for_server
+        save_sent_reminders()
 
 
 @tasks.loop(minutes=10)

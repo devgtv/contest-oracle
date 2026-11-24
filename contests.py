@@ -92,3 +92,27 @@ def format_list_entry(contest: dict, emoji: str) -> str:
     duration_sec = contest.get("durationSeconds")
     duration_part = f" • ⏱️ {format_duration(duration_sec)}" if duration_sec else ""
     return f"{emoji} **[{contest['name']}]({contest_url(contest)})** ({division})\n📅 {timing}{duration_part}\n"
+
+
+def filter_reminders_due(
+    contests: list[tuple[dict, str]],
+    now_ts: int,
+    reminder_minutes: int,
+    already_reminded: set[int] | list[int],
+) -> list[tuple[dict, str]]:
+    """Return upcoming contests starting within *reminder_minutes* that have not been reminded yet."""
+    if reminder_minutes <= 0:
+        return []
+
+    window_seconds = reminder_minutes * 60
+    reminded_ids = set(already_reminded)
+    due: list[tuple[dict, str]] = []
+    for contest, emoji in contests:
+        contest_id = contest.get("id")
+        start_ts = contest.get("startTimeSeconds")
+        if contest_id is None or start_ts is None or contest_id in reminded_ids:
+            continue
+        seconds_until = start_ts - now_ts
+        if 0 < seconds_until <= window_seconds:
+            due.append((contest, emoji))
+    return due
