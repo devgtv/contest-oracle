@@ -2,18 +2,19 @@
 
 # 🔮 Contest Oracle
 
-Discord bot que avisa quando vai ter contest no **Codeforces**, com **reaction roles** por divisão.
+Discord bot que avisa quando vai ter contest no **Codeforces**, com **reaction roles** por divisão e lembretes antes do início.
 
 </div>
 
 ## ✨ Funcionalidades
 
-- **Notificação automática**: a cada 10 minutos o bot consulta a API do Codeforces e publica os próximos contests no canal configurado.
+- **Notificação automática**: a cada 10 minutos o bot consulta a API do Codeforces e publica os próximos contests em embeds no canal configurado, com horário no fuso local do usuário (`<t:...:F>`), contagem regressiva e duração.
+- **Lembrete pré-contest**: envia um alerta automático antes do início do contest (padrão: `60` minutos, configurável via `REMINDER_MINUTES`, ou `0` para desativar).
 - **Reaction roles por divisão**: membros reagem às reações para escolher de quais divisões querem receber alertas, e o bot cria os cargos automaticamente.
   - 🔵 `Div 1/2`
   - 🟢 `Div 3`
   - 🟡 `Div 4`
-- **Comando `/listdivs`**: lista os próximos contests organizados por divisão.
+- **Consultas sob demanda**: `/listdivs` (com filtro opcional por divisão) e `/nextcontest` para conferir rapidamente os próximos contests.
 
 ## 🧩 Comandos
 
@@ -21,34 +22,37 @@ Discord bot que avisa quando vai ter contest no **Codeforces**, com **reaction r
 | --- | --- | --- |
 | `/setchannel #canal` | Administrador | Define o canal onde os alertas serão enviados. |
 | `/reactionrole` | Administrador | Cria/garante os cargos e publica a mensagem de reaction roles. |
-| `/listdivs` | Todos | Lista os próximos contests por divisão. |
+| `/status` | Administrador | Mostra canal configurado, mensagem de reações, cargos, lembrete e histórico do servidor. |
+| `/listdivs [division]` | Todos | Lista os próximos contests em embed, com filtro opcional por divisão. |
+| `/nextcontest [division]` | Todos | Exibe apenas o próximo contest agendado (geral ou por divisão). |
 
 ## 🚀 Como rodar
 
 ### 1. Crie o bot no Discord
 
 1. Acesse o [Developer Portal](https://discord.com/developers/applications) e crie uma aplicação.
-2. Em **Bot**, gere o token e copie.
-3. Em **OAuth2 → URL Generator**, marque `bot` + escopos de aplicação e selecione estas permissões:
-   - `Create Expressions`
+2. Em **Bot**, habilite **Server Members Intent** (necessário para reaction roles) e gere/copie o token.
+3. Em **OAuth2 → URL Generator**, marque `bot` + `applications.commands` e selecione estas permissões:
    - `Send Messages`
    - `Embed Links`
    - `Add Reactions`
    - `Manage Roles`
 4. Use a URL gerada para adicionar o bot ao seu servidor.
 
-### 2. Configure o token
+### 2. Configure o ambiente
 
 ```bash
 cp .env.example .env
 # edite o .env e cole o token
 ```
 
-Ou exporte direto na sessão:
+Variáveis suportadas:
 
-```bash
-export DISCORD_TOKEN="seu-token-aqui"
-```
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `DISCORD_TOKEN` | *(obrigatória)* | Token do bot no Discord. |
+| `REMINDER_MINUTES` | `60` | Minutos antes do contest para enviar lembrete (`0` desativa). |
+| `DATA_DIR` | `.` | Pasta onde os arquivos `.json` de estado são salvos. |
 
 ### 3. Instale e rode
 
@@ -61,7 +65,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-O contêiner de dados (canais, contests enviados e mensagens de reação) é persistido em arquivos `.json` na mesma pasta.
+O estado do bot (canais, contests anunciados, lembretes enviados e mensagens de reação) é persistido atomicamente em arquivos `.json` na pasta configurada em `DATA_DIR`.
 
 ### Desenvolvimento
 
@@ -72,9 +76,12 @@ ruff format --check .
 pytest
 ```
 
-## 🧠 Lógica de classificação
+## 🧠 Estrutura do projeto
 
-A classificação de divisões, filtragem de contests e formatação das mensagens ficam no módulo puro [`contests.py`](contests.py), testado em [`tests/`](tests/).
+- [`main.py`](main.py) — cliente Discord, comandos slash, loop de verificação e eventos de reação.
+- [`contests.py`](contests.py) — módulo puro para classificação de divisões, filtragem de lembretes, ordenação e formatação.
+- [`storage.py`](storage.py) — leitura e escrita atômica (UTF-8) dos arquivos JSON de estado.
+- [`tests/`](tests/) — testes unitários para classificação, persistência e fluxos do bot.
 
 ## 📄 Licença
 
