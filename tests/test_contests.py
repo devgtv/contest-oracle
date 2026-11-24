@@ -2,9 +2,13 @@ import datetime
 
 from contests import (
     classify_contest,
+    contest_url,
     filter_upcoming,
     format_announcement,
+    format_discord_timestamp,
+    format_duration,
     format_list_entry,
+    format_start_time,
     sort_by_start_time,
 )
 
@@ -60,6 +64,30 @@ def test_format_announcement_with_role_and_without():
 
 
 def test_format_list_entry():
-    entry = format_list_entry(make_contest(), "🟢")
+    contest = make_contest()
+    contest["durationSeconds"] = 7200
+    entry = format_list_entry(contest, "🟢")
     assert "Div 3" in entry
     assert "https://codeforces.com/contest/1" in entry
+    assert "<t:1700000000:F>" in entry
+    assert "<t:1700000000:R>" in entry
+    assert "2h" in entry
+
+
+def test_format_duration_variants():
+    assert format_duration(None) == "Unknown"
+    assert format_duration(0) == "Unknown"
+    assert format_duration(-10) == "Unknown"
+    assert format_duration(30) == "<1m"
+    assert format_duration(2700) == "45m"
+    assert format_duration(7200) == "2h"
+    assert format_duration(9000) == "2h 30m"
+
+
+def test_missing_start_time_fallbacks():
+    contest = {"id": 99, "name": "Mystery Round (Div. 2)"}
+    assert format_start_time(contest) == "TBA"
+    assert format_discord_timestamp(contest) == "TBA"
+    assert contest_url(contest) == "https://codeforces.com/contest/99"
+    sorted_list = sort_by_start_time([(make_contest(cid=1, start=200), "🔵"), (contest, "🔵")])
+    assert [c["id"] for c, _ in sorted_list] == [99, 1]

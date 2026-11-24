@@ -10,10 +10,13 @@ from discord.ext import tasks
 from dotenv import load_dotenv
 
 from contests import (
+    DIVISION_COLORS,
     REACTION_EMOJIS,
     ROLE_NAMES,
+    contest_url,
     filter_upcoming,
-    format_announcement,
+    format_discord_timestamp,
+    format_duration,
     format_list_entry,
     sort_by_start_time,
 )
@@ -156,6 +159,24 @@ def fetch_codeforces_contests():
 # ===============================
 # Automatic loop for sending contests
 # ===============================
+def build_contest_embed(contest: dict, emoji: str, *, title_prefix: str = "📢 New Contest Detected!") -> discord.Embed:
+    division = ROLE_NAMES.get(emoji, "Codeforces")
+    color = DIVISION_COLORS.get(emoji, discord.Color.blue().value)
+    embed = discord.Embed(
+        title=f"{emoji} {contest['name']}",
+        url=contest_url(contest),
+        description=title_prefix,
+        color=discord.Color(color),
+    )
+    start_full = format_discord_timestamp(contest, "F")
+    start_rel = format_discord_timestamp(contest, "R")
+    start_value = f"{start_full} ({start_rel})" if start_full != "TBA" else "TBA"
+    embed.add_field(name="Starts", value=start_value, inline=True)
+    embed.add_field(name="Duration", value=format_duration(contest.get("durationSeconds")), inline=True)
+    embed.add_field(name="Division", value=division, inline=True)
+    return embed
+
+
 async def notify_guild(guild_id, channel_id, contests):
     guild = bot.get_guild(int(guild_id))
     if not guild:
@@ -175,12 +196,14 @@ async def notify_guild(guild_id, channel_id, contests):
             continue
 
         role_id = await resolve_guild_role_id(guild, emoji)
-        msg = format_announcement(c, emoji, role_id)
+        content = f"<@&{role_id}>" if role_id else None
+        embed = build_contest_embed(c, emoji)
 
         log.info("[%s] Sending contest: %s to channel: %s", guild.name, c["name"], channel.name)
         try:
             await channel.send(
-                msg,
+                content=content,
+                embed=embed,
                 allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
             )
         except discord.HTTPException as e:

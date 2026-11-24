@@ -10,6 +10,7 @@ import datetime
 
 REACTION_EMOJIS = ["🔵", "🟢", "🟡"]
 ROLE_NAMES = {"🔵": "Div 1/2", "🟢": "Div 3", "🟡": "Div 4"}
+DIVISION_COLORS = {"🔵": 0x3498DB, "🟢": 0x2ECC71, "🟡": 0xF1C40F}
 
 
 def classify_contest(name: str) -> str | None:
@@ -36,12 +37,40 @@ def filter_upcoming(contests: list[dict]) -> list[tuple[dict, str]]:
 
 
 def sort_by_start_time(contests: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
-    return sorted(contests, key=lambda x: x[0]["startTimeSeconds"])
+    return sorted(contests, key=lambda x: x[0].get("startTimeSeconds") or 0)
+
+
+def contest_url(contest: dict) -> str:
+    return f"https://codeforces.com/contest/{contest['id']}"
 
 
 def format_start_time(contest: dict) -> str:
-    start = datetime.datetime.fromtimestamp(contest["startTimeSeconds"], datetime.timezone.utc)
+    ts = contest.get("startTimeSeconds")
+    if ts is None:
+        return "TBA"
+    start = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc)
     return start.strftime("%d/%m %H:%M UTC")
+
+
+def format_discord_timestamp(contest: dict, style: str = "F") -> str:
+    ts = contest.get("startTimeSeconds")
+    if ts is None:
+        return "TBA"
+    return f"<t:{int(ts)}:{style}>"
+
+
+def format_duration(duration_seconds: int | None) -> str:
+    if not duration_seconds or duration_seconds <= 0:
+        return "Unknown"
+    hours, remainder = divmod(int(duration_seconds), 3600)
+    minutes = remainder // 60
+    if hours and minutes:
+        return f"{hours}h {minutes}m"
+    if hours:
+        return f"{hours}h"
+    if minutes:
+        return f"{minutes}m"
+    return "<1m"
 
 
 def format_announcement(contest: dict, emoji: str, role_id: int | None = None) -> str:
@@ -51,13 +80,15 @@ def format_announcement(contest: dict, emoji: str, role_id: int | None = None) -
         f"📢 New contest detected!\n"
         f"{contest['name']}\n"
         f"Starts: {format_start_time(contest)}\n"
-        f"https://codeforces.com/contest/{contest['id']}"
+        f"{contest_url(contest)}"
     )
 
 
 def format_list_entry(contest: dict, emoji: str) -> str:
     division = ROLE_NAMES.get(emoji, "")
-    return (
-        f"**{contest['name']}** ({division}) — Starts: {format_start_time(contest)}\n"
-        f"🔗 https://codeforces.com/contest/{contest['id']}\n"
-    )
+    start_full = format_discord_timestamp(contest, "F")
+    start_rel = format_discord_timestamp(contest, "R")
+    timing = f"{start_full} ({start_rel})" if start_full != "TBA" else "TBA"
+    duration_sec = contest.get("durationSeconds")
+    duration_part = f" • ⏱️ {format_duration(duration_sec)}" if duration_sec else ""
+    return f"{emoji} **[{contest['name']}]({contest_url(contest)})** ({division})\n📅 {timing}{duration_part}\n"
