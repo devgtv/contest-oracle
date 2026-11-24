@@ -1,7 +1,7 @@
 import asyncio
-import json
 import logging
 import os
+from pathlib import Path
 
 import discord
 import requests
@@ -17,6 +17,7 @@ from contests import (
     format_list_entry,
     sort_by_start_time,
 )
+from storage import load_json_dict, save_json_dict
 
 # ===============================
 # Logging
@@ -31,9 +32,7 @@ logging.getLogger("discord").setLevel(logging.WARNING)
 # ===============================
 # bot data
 # ===============================
-load_dotenv()
-
-TOKEN = os.environ.get("DISCORD_TOKEN", "").strip()
+DATA_DIR = Path(os.environ.get("DATA_DIR", "."))
 
 SERVER_CHANNELS_FILE = "server_channels.json"
 SENT_CONTESTS_FILE = "sent_contests.json"
@@ -54,38 +53,37 @@ tree = app_commands.CommandTree(bot)
 # ===============================
 # Persistent data
 # ===============================
-if os.path.exists(SERVER_CHANNELS_FILE):
-    with open(SERVER_CHANNELS_FILE) as f:
-        SERVER_CHANNELS = json.load(f)
-else:
-    SERVER_CHANNELS = {}
-
-if os.path.exists(SENT_CONTESTS_FILE):
-    with open(SENT_CONTESTS_FILE) as f:
-        SENT_CONTESTS = json.load(f)
-else:
-    SENT_CONTESTS = {}
-
-if os.path.exists(REACTION_MESSAGES_FILE):
-    with open(REACTION_MESSAGES_FILE) as f:
-        REACTION_MESSAGES = json.load(f)
-else:
-    REACTION_MESSAGES = {}
+SERVER_CHANNELS: dict[str, int] = {}
+SENT_CONTESTS: dict[str, list[int]] = {}
+REACTION_MESSAGES: dict[str, int] = {}
 
 
-def save_server_channels():
-    with open(SERVER_CHANNELS_FILE, "w") as f:
-        json.dump(SERVER_CHANNELS, f, indent=4)
+def load_state(data_dir: Path | None = None) -> None:
+    """Load persistent state files from *data_dir* (defaults to DATA_DIR)."""
+    base = data_dir if data_dir is not None else DATA_DIR
+    SERVER_CHANNELS.clear()
+    SERVER_CHANNELS.update(load_json_dict(base / SERVER_CHANNELS_FILE))
+
+    SENT_CONTESTS.clear()
+    SENT_CONTESTS.update(load_json_dict(base / SENT_CONTESTS_FILE))
+
+    REACTION_MESSAGES.clear()
+    REACTION_MESSAGES.update(load_json_dict(base / REACTION_MESSAGES_FILE))
 
 
-def save_sent_contests():
-    with open(SENT_CONTESTS_FILE, "w") as f:
-        json.dump(SENT_CONTESTS, f, indent=4)
+def save_server_channels(data_dir: Path | None = None) -> None:
+    base = data_dir if data_dir is not None else DATA_DIR
+    save_json_dict(base / SERVER_CHANNELS_FILE, SERVER_CHANNELS)
 
 
-def save_reaction_messages():
-    with open(REACTION_MESSAGES_FILE, "w") as f:
-        json.dump(REACTION_MESSAGES, f, indent=4)
+def save_sent_contests(data_dir: Path | None = None) -> None:
+    base = data_dir if data_dir is not None else DATA_DIR
+    save_json_dict(base / SENT_CONTESTS_FILE, SENT_CONTESTS)
+
+
+def save_reaction_messages(data_dir: Path | None = None) -> None:
+    base = data_dir if data_dir is not None else DATA_DIR
+    save_json_dict(base / REACTION_MESSAGES_FILE, REACTION_MESSAGES)
 
 
 # ===============================
@@ -394,9 +392,20 @@ async def on_ready():
     bot._bootstrap_done = True
 
 
-if not TOKEN:
-    raise SystemExit(
-        "DISCORD_TOKEN is not set. Copy .env.example to .env and fill it in, or export DISCORD_TOKEN in your shell."
-    )
+def main() -> None:
+    global DATA_DIR
+    load_dotenv()
+    DATA_DIR = Path(os.environ.get("DATA_DIR", "."))
+    load_state(DATA_DIR)
 
-bot.run(TOKEN)
+    token = os.environ.get("DISCORD_TOKEN", "").strip()
+    if not token:
+        raise SystemExit(
+            "DISCORD_TOKEN is not set. Copy .env.example to .env and fill it in, or export DISCORD_TOKEN in your shell."
+        )
+
+    bot.run(token)
+
+
+if __name__ == "__main__":
+    main()
