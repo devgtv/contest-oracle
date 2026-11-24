@@ -94,6 +94,32 @@ def format_list_entry(contest: dict, emoji: str) -> str:
     return f"{emoji} **[{contest['name']}]({contest_url(contest)})** ({division})\n📅 {timing}{duration_part}\n"
 
 
+def filter_by_division(contests: list[tuple[dict, str]], emoji: str | None) -> list[tuple[dict, str]]:
+    """Filter classified contests by division emoji, or return all if emoji is None/empty."""
+    if not emoji or emoji == "all":
+        return contests
+    return [(contest, div_emoji) for contest, div_emoji in contests if div_emoji == emoji]
+
+
+def format_contest_list_description(
+    contests: list[tuple[dict, str]],
+    *,
+    max_items: int = 10,
+    max_chars: int = 3900,
+) -> tuple[str, int]:
+    """Build an embed-safe contest list string and return ``(text, shown_count)``."""
+    chunks: list[str] = []
+    total_len = 0
+    for contest, emoji in contests[:max_items]:
+        entry = format_list_entry(contest, emoji)
+        separator_len = 1 if chunks else 0
+        if total_len + separator_len + len(entry) > max_chars:
+            break
+        chunks.append(entry)
+        total_len += separator_len + len(entry)
+    return "\n".join(chunks), len(chunks)
+
+
 def filter_reminders_due(
     contests: list[tuple[dict, str]],
     now_ts: int,

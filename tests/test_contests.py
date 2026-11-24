@@ -3,9 +3,11 @@ import datetime
 from contests import (
     classify_contest,
     contest_url,
+    filter_by_division,
     filter_reminders_due,
     filter_upcoming,
     format_announcement,
+    format_contest_list_description,
     format_discord_timestamp,
     format_duration,
     format_list_entry,
@@ -109,3 +111,25 @@ def test_filter_reminders_due_boundaries():
     assert [c["id"] for c, _ in due] == [3, 4]
     assert filter_reminders_due(contests, now_ts=now, reminder_minutes=0, already_reminded=[]) == []
     assert filter_reminders_due(contests, now_ts=now, reminder_minutes=-5, already_reminded=[]) == []
+
+
+def test_filter_by_division():
+    contests = [
+        (make_contest(cid=1), "🔵"),
+        (make_contest(cid=2), "🟢"),
+        (make_contest(cid=3), "🟡"),
+    ]
+    assert [c["id"] for c, _ in filter_by_division(contests, None)] == [1, 2, 3]
+    assert [c["id"] for c, _ in filter_by_division(contests, "all")] == [1, 2, 3]
+    assert [c["id"] for c, _ in filter_by_division(contests, "🟢")] == [2]
+
+
+def test_format_contest_list_description_respects_limits():
+    contests = [(make_contest(cid=i, name=f"Codeforces Round {i} (Div. 2)"), "🔵") for i in range(1, 15)]
+    text, count = format_contest_list_description(contests, max_items=10, max_chars=260)
+    assert len(text) <= 260
+    assert 1 <= count < 10
+
+    full_text, full_count = format_contest_list_description(contests, max_items=5, max_chars=3900)
+    assert full_count == 5
+    assert "Codeforces Round 5" in full_text

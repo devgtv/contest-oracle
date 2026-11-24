@@ -15,11 +15,12 @@ from contests import (
     REACTION_EMOJIS,
     ROLE_NAMES,
     contest_url,
+    filter_by_division,
     filter_reminders_due,
     filter_upcoming,
+    format_contest_list_description,
     format_discord_timestamp,
     format_duration,
-    format_list_entry,
     sort_by_start_time,
 )
 from storage import load_json_dict, save_json_dict
@@ -354,25 +355,109 @@ async def reactionrole(interaction: discord.Interaction):
     await interaction.followup.send("Reaction roles configured and roles created automatically!", ephemeral=True)
 
 
+DIVISION_CHOICES = [
+    app_commands.Choice(name="All divisions", value="all"),
+    app_commands.Choice(name="🔵 Div 1/2", value="🔵"),
+    app_commands.Choice(name="🟢 Div 3", value="🟢"),
+    app_commands.Choice(name="🟡 Div 4", value="🟡"),
+]
+
+
 # ===============================
 # Command /listdivs
 # ===============================
 @tree.command(name="listdivs", description="Shows upcoming contests by division")
-async def listdivs(interaction: discord.Interaction):
+@app_commands.describe(division="Filter by Codeforces division")
+@app_commands.choices(division=DIVISION_CHOICES)
+async def listdivs(interaction: discord.Interaction, division: app_commands.Choice[str] | None = None):
     guild_label = interaction.guild.name if interaction.guild else "DM"
     guild_id = interaction.guild.id if interaction.guild else "N/A"
-    log.info("[%s] Command /listdivs called (guild id %s)", guild_label, guild_id)
+    selected = division.value if division else "all"
+    log.info("[%s] Command /listdivs called (guild id %s, division=%s)", guild_label, guild_id, selected)
     await interaction.response.defer(ephemeral=False)
 
-    contests = sort_by_start_time(await asyncio.to_thread(fetch_codeforces_contests))
+    contests = filter_by_division(sort_by_start_time(await asyncio.to_thread(fetch_codeforces_contests)), selected)
 
     if not contests:
-        await interaction.followup.send("No upcoming contests found.")
+        await interaction.followup.send("No upcoming contests found for the selected division.")
         return
 
-    msg = "\n".join(format_list_entry(c, emoji) for c, emoji in contests[:10])
+    description, shown = format_contest_list_description(contests, max_items=10)
+    title_suffix = f" — {ROLE_NAMES[selected]}" if selected in ROLE_NAMES else ""
+    color = DIVISION_COLORS.get(selected, discord.Color.blue().value)
+    embed = discord.Embed(
+        title=f"📅 Upcoming Codeforces Contests{title_suffix}",
+        description=description,
+        color=discord.Color(color),
+    )
+    embed.set_footer(text=f"Showing {shown} of {len(contests)} upcoming contest(s)")
+    await interaction.followup.send(embed=embed)
 
-    await interaction.followup.send(msg[:2000])
+
+# ===============================
+# Command /nextcontest
+# ===============================
+@tree.command(name="nextcontest", description="Shows the very next upcoming Codeforces contest")
+@app_commands.describe(division="Optional division filter")
+@app_commands.choices(division=DIVISION_CHOICES)
+async def nextcontest(interaction: discord.Interaction, division: app_commands.Choice[str] | None = None):
+    guild_label = interaction.guild.name if interaction.guild else "DM"
+    guild_id = interaction.guild.id if interaction.guild else "N/A"
+    selected = division.value if division else "all"
+    log.info("[%s] Command /nextcontest called (guild id %s, division=%s)", guild_label, guild_id, selected)
+    await interaction.response.defer(ephemeral=False)
+
+    contests = filter_by_division(sort_by_start_time(await asyncio.to_thread(fetch_codeforces_contests)), selected)
+    if not contests:
+        await interaction.followup.send("No upcoming contests found for the selected division.")
+        return
+
+    contest, emoji = contests[0]
+    embed = build_contest_embed(contest, emoji, title_prefix="⏭️ Next Upcoming Contest")
+    await interaction.followup.send(embed=embed)
+
+
+# ===============================
+# Command /status
+# ===============================
+@tree.command(name="status", description="Shows the bot configuration and tracking status for this server")
+@app_commands.default_permissions(administrator=True)
+@app_commands.guild_only()
+async def status(interaction: discord.Interaction):
+    guild = interaction.guild
+    if guild is None:
+        await interaction.response.send_message("This command can only be used inside a server.", ephemeral=True)
+        return
+
+    guild_key = str(guild.id)
+    channel_id = SERVER_CHANNELS.get(guild_key)
+    channel_value = f"<#{channel_id}>" if channel_id else "Not configured (`/setchannel`)"
+
+    reaction_msg_id = REACTION_MESSAGES.get(guild_key)
+    reaction_value = f"Message ID `{reaction_msg_id}`" if reaction_msg_id else "Not configured (`/reactionrole`)"
+
+    role_lines = []
+    for emoji, role_name in ROLE_NAMES.items():
+        role = discord.utils.get(guild.roles, name=role_name)
+        role_lines.append(f"{emoji} {role.mention}" if role else f"{emoji} `{role_name}` (missing)")
+
+    reminder_mins = get_reminder_minutes()
+    reminder_value = f"{reminder_mins} min before start" if reminder_mins > 0 else "Disabled"
+
+    announced_count = len(SENT_CONTESTS.get(guild_key, []))
+    reminded_count = len(SENT_REMINDERS.get(guild_key, []))
+
+    embed = discord.Embed(title=f"🔮 Contest Oracle Status — {guild.name}", color=discord.Color.blurple())
+    embed.add_field(name="Alert Channel", value=channel_value, inline=True)
+    embed.add_field(name="Reaction Role Message", value=reaction_value, inline=True)
+    embed.add_field(name="Pre-contest Reminder", value=reminder_value, inline=True)
+    embed.add_field(name="Division Roles", value="\n".join(role_lines), inline=False)
+    embed.add_field(
+        name="Tracked History",
+        value=f"{announced_count} announced • {reminded_count} reminded",
+        inline=False,
+    )
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 # ===============================
