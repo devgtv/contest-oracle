@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -156,7 +157,10 @@ async def notify_guild(guild_id, channel_id, contests):
 
         log.info("[%s] Sending contest: %s to channel: %s", guild.name, c["name"], channel.name)
         try:
-            await channel.send(msg)
+            await channel.send(
+                msg,
+                allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
+            )
         except discord.HTTPException as e:
             log.warning("[%s] Failed to send contest %s: %s", guild.name, contest_id, e)
             continue
@@ -169,9 +173,9 @@ async def notify_guild(guild_id, channel_id, contests):
 @tasks.loop(minutes=10)
 async def check_contests():
     log.info("===== Checking contests =====")
-    contests = sort_by_start_time(fetch_codeforces_contests())
+    contests = sort_by_start_time(await asyncio.to_thread(fetch_codeforces_contests))
 
-    for guild_id, channel_id in SERVER_CHANNELS.items():
+    for guild_id, channel_id in list(SERVER_CHANNELS.items()):
         try:
             await notify_guild(guild_id, channel_id, contests)
         except Exception:
@@ -211,7 +215,7 @@ async def listdivs(interaction: discord.Interaction):
     log.info("[%s] Command /listdivs called (guild id %s)", interaction.guild.name, interaction.guild.id)
     await interaction.response.defer(ephemeral=False)
 
-    contests = sort_by_start_time(fetch_codeforces_contests())
+    contests = sort_by_start_time(await asyncio.to_thread(fetch_codeforces_contests))
 
     if not contests:
         await interaction.followup.send("No upcoming contests found.", ephemeral=True)
@@ -286,6 +290,15 @@ async def on_raw_reaction_remove(payload):
     if role and member:
         await member.remove_roles(role)
         log.info("Removed role %s from %s (%s)", role.name, member.name, guild.name)
+
+
+@bot.event
+async def on_guild_join(guild: discord.Guild):
+    log.info("Joined guild: %s (%s)", guild.name, guild.id)
+    try:
+        await ensure_guild_roles(guild)
+    except discord.HTTPException as e:
+        log.warning("[%s] Could not initialize roles on join: %s", guild.name, e)
 
 
 # ===============================
