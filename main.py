@@ -107,6 +107,30 @@ async def ensure_guild_roles(guild: discord.Guild) -> dict[str, int]:
     return mapping
 
 
+async def resolve_guild_role_id(guild: discord.Guild, emoji: str) -> int | None:
+    """Return cached role id for emoji in guild, looking up or creating if missing."""
+    guild_key = str(guild.id)
+    role_id = ROLE_IDS.get(guild_key, {}).get(emoji)
+    if role_id is not None and guild.get_role(role_id) is not None:
+        return role_id
+
+    role_name = ROLE_NAMES.get(emoji)
+    if role_name is None:
+        return None
+
+    role = discord.utils.get(guild.roles, name=role_name)
+    if role is not None:
+        ROLE_IDS.setdefault(guild_key, {})[emoji] = role.id
+        return role.id
+
+    try:
+        mapping = await ensure_guild_roles(guild)
+        return mapping.get(emoji)
+    except discord.HTTPException as e:
+        log.warning("[%s] Could not resolve/create role for %s: %s", guild.name, emoji, e)
+        return None
+
+
 # ===============================
 # Fetch Codeforces contests
 # ===============================
@@ -152,7 +176,7 @@ async def notify_guild(guild_id, channel_id, contests):
         if contest_id in sent_for_server:
             continue
 
-        role_id = ROLE_IDS.get(str(guild_id), {}).get(emoji)
+        role_id = await resolve_guild_role_id(guild, emoji)
         msg = format_announcement(c, emoji, role_id)
 
         log.info("[%s] Sending contest: %s to channel: %s", guild.name, c["name"], channel.name)
@@ -187,24 +211,51 @@ async def check_contests():
 # ===============================
 @tree.command(name="reactionrole", description="Sets up reaction roles and creates roles automatically")
 @app_commands.default_permissions(administrator=True)
+@app_commands.guild_only()
 async def reactionrole(interaction: discord.Interaction):
     guild = interaction.guild
+    channel = interaction.channel
+    if guild is None or channel is None:
+        await interaction.response.send_message("This command can only be used inside a server.", ephemeral=True)
+        return
+
+    await interaction.response.defer(ephemeral=True)
     log.info("[%s] Command /reactionrole executed (guild id %s)", guild.name, guild.id)
 
-    await ensure_guild_roles(guild)
+    try:
+        await ensure_guild_roles(guild)
+    except discord.Forbidden:
+        await interaction.followup.send(
+            "Missing **Manage Roles** permission. Please grant it to the bot and try again.",
+            ephemeral=True,
+        )
+        return
+    except discord.HTTPException as e:
+        log.warning("[%s] Failed to create roles: %s", guild.name, e)
+        await interaction.followup.send("Could not create division roles due to a Discord error.", ephemeral=True)
+        return
 
     desc = "React with the contests you want to receive alerts for:\n\n🔵 Div 1/2\n🟢 Div 3\n🟡 Div 4"
     embed = discord.Embed(title="Reaction Roles — Codeforces", description=desc, color=discord.Color.blue())
-    msg = await interaction.channel.send(embed=embed)
-    for emoji in REACTION_EMOJIS:
-        await msg.add_reaction(emoji)
+    try:
+        msg = await channel.send(embed=embed)
+        for emoji in REACTION_EMOJIS:
+            await msg.add_reaction(emoji)
+    except discord.Forbidden:
+        await interaction.followup.send(
+            "Missing permissions to send messages or add reactions in this channel.",
+            ephemeral=True,
+        )
+        return
+    except discord.HTTPException as e:
+        log.warning("[%s] Failed to post reaction role message: %s", guild.name, e)
+        await interaction.followup.send("Failed to set up reaction role message.", ephemeral=True)
+        return
 
     REACTION_MESSAGES[str(guild.id)] = msg.id
     save_reaction_messages()
 
-    await interaction.response.send_message(
-        "Reaction roles configured and roles created automatically!", ephemeral=True
-    )
+    await interaction.followup.send("Reaction roles configured and roles created automatically!", ephemeral=True)
 
 
 # ===============================
@@ -212,18 +263,20 @@ async def reactionrole(interaction: discord.Interaction):
 # ===============================
 @tree.command(name="listdivs", description="Shows upcoming contests by division")
 async def listdivs(interaction: discord.Interaction):
-    log.info("[%s] Command /listdivs called (guild id %s)", interaction.guild.name, interaction.guild.id)
+    guild_label = interaction.guild.name if interaction.guild else "DM"
+    guild_id = interaction.guild.id if interaction.guild else "N/A"
+    log.info("[%s] Command /listdivs called (guild id %s)", guild_label, guild_id)
     await interaction.response.defer(ephemeral=False)
 
     contests = sort_by_start_time(await asyncio.to_thread(fetch_codeforces_contests))
 
     if not contests:
-        await interaction.followup.send("No upcoming contests found.", ephemeral=True)
+        await interaction.followup.send("No upcoming contests found.")
         return
 
     msg = "\n".join(format_list_entry(c, emoji) for c, emoji in contests[:10])
 
-    await interaction.followup.send(msg, ephemeral=False)
+    await interaction.followup.send(msg[:2000])
 
 
 # ===============================
@@ -231,7 +284,12 @@ async def listdivs(interaction: discord.Interaction):
 # ===============================
 @tree.command(name="setchannel", description="Sets the Codeforces notification channel")
 @app_commands.default_permissions(administrator=True)
+@app_commands.guild_only()
 async def setchannel(interaction: discord.Interaction, channel: discord.TextChannel):
+    if interaction.guild is None:
+        await interaction.response.send_message("This command can only be used inside a server.", ephemeral=True)
+        return
+
     SERVER_CHANNELS[str(interaction.guild.id)] = channel.id
     save_server_channels()
     log.info("[%s] Command /setchannel called (guild id %s)", interaction.guild.name, interaction.guild.id)
@@ -242,54 +300,63 @@ async def setchannel(interaction: discord.Interaction, channel: discord.TextChan
 # ===============================
 # Add/remove reaction events
 # ===============================
-@bot.event
-async def on_raw_reaction_add(payload):
-    if payload.guild_id is None or payload.user_id == bot.user.id:
-        return
-
-    message_id = REACTION_MESSAGES.get(str(payload.guild_id))
-    if payload.message_id != message_id:
-        return
-
-    emoji = payload.emoji.name
-    role_id = ROLE_IDS.get(str(payload.guild_id), {}).get(emoji)
-    if role_id is None:
-        return
-
-    guild = bot.get_guild(payload.guild_id)
-    if guild is None:
-        return
-
-    role = guild.get_role(role_id)
-    member = guild.get_member(payload.user_id)
-    if role and member:
-        await member.add_roles(role)
-        log.info("Added role %s to %s (%s)", role.name, member.name, guild.name)
-
-
-@bot.event
-async def on_raw_reaction_remove(payload):
+async def _handle_reaction_role(payload: discord.RawReactionActionEvent, *, add: bool) -> None:
     if payload.guild_id is None:
         return
+    if bot.user is not None and payload.user_id == bot.user.id:
+        return
 
     message_id = REACTION_MESSAGES.get(str(payload.guild_id))
     if payload.message_id != message_id:
         return
 
     emoji = payload.emoji.name
-    role_id = ROLE_IDS.get(str(payload.guild_id), {}).get(emoji)
-    if role_id is None:
+    if emoji not in ROLE_NAMES:
         return
 
     guild = bot.get_guild(payload.guild_id)
     if guild is None:
         return
 
+    role_id = await resolve_guild_role_id(guild, emoji)
+    if role_id is None:
+        return
+
     role = guild.get_role(role_id)
-    member = guild.get_member(payload.user_id)
-    if role and member:
-        await member.remove_roles(role)
-        log.info("Removed role %s from %s (%s)", role.name, member.name, guild.name)
+    if role is None:
+        return
+
+    member = getattr(payload, "member", None) or guild.get_member(payload.user_id)
+    if member is None:
+        try:
+            member = await guild.fetch_member(payload.user_id)
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException) as e:
+            log.warning("[%s] Could not fetch member %s: %s", guild.name, payload.user_id, e)
+            return
+
+    if member.bot:
+        return
+
+    try:
+        if add:
+            await member.add_roles(role)
+            log.info("Added role %s to %s (%s)", role.name, member.name, guild.name)
+        else:
+            await member.remove_roles(role)
+            log.info("Removed role %s from %s (%s)", role.name, member.name, guild.name)
+    except (discord.Forbidden, discord.HTTPException) as e:
+        action = "add" if add else "remove"
+        log.warning("[%s] Failed to %s role %s for %s: %s", guild.name, action, role.name, member.name, e)
+
+
+@bot.event
+async def on_raw_reaction_add(payload: discord.RawReactionActionEvent):
+    await _handle_reaction_role(payload, add=True)
+
+
+@bot.event
+async def on_raw_reaction_remove(payload: discord.RawReactionActionEvent):
+    await _handle_reaction_role(payload, add=False)
 
 
 @bot.event
@@ -315,10 +382,14 @@ async def on_ready():
     # Automatically creates roles if they don't exist.
     for guild in bot.guilds:
         log.info("Initializing roles on server: %s (%s)", guild.name, guild.id)
-        await ensure_guild_roles(guild)
+        try:
+            await ensure_guild_roles(guild)
+        except discord.HTTPException as e:
+            log.warning("[%s] Could not initialize roles on startup: %s", guild.name, e)
 
     await tree.sync()
-    check_contests.start()
+    if not check_contests.is_running():
+        check_contests.start()
     log.info("Contest check loop started.")
     bot._bootstrap_done = True
 
