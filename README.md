@@ -28,6 +28,7 @@ Discord bot que avisa quando vai ter contest no **Codeforces**, com **reaction r
 | `/status` | Administrador | Mostra canal configurado, mensagem de reações, cargos, lembrete e histórico do servidor. |
 | `/listdivs [division]` | Todos | Lista os próximos contests em embed, com filtro opcional por divisão. |
 | `/nextcontest [division]` | Todos | Exibe apenas o próximo contest agendado (geral ou por divisão). |
+| `/calendar [division]` | Todos | Baixa um `codeforces.ics` com os rounds com horário confirmado. Importe no Google Agenda, Apple Calendar ou Outlook. É uma cópia da agenda no momento da consulta. |
 
 ## 🚀 Como rodar
 
@@ -39,6 +40,7 @@ Discord bot que avisa quando vai ter contest no **Codeforces**, com **reaction r
    - `View Channels`
    - `Send Messages`
    - `Embed Links`
+   - `Attach Files` (para `/calendar`)
    - `Add Reactions`
    - `Read Message History`
    - `Manage Roles`
@@ -87,6 +89,7 @@ pytest
 
 - [`main.py`](main.py) — cliente Discord, comandos slash, loop de verificação e eventos de reação.
 - [`codeforces.py`](codeforces.py) — cliente HTTP assíncrono da agenda do Codeforces. Uma falha da API é sinalizada nos comandos; não é exibida como agenda vazia.
+- [`calendar_export.py`](calendar_export.py) — exportação iCalendar em UTC.
 - [`contests.py`](contests.py) — módulo puro para classificação de divisões, filtragem de lembretes, ordenação e formatação.
 - [`storage.py`](storage.py) — leitura e escrita atômica (UTF-8) dos arquivos JSON de estado.
 - [`tests/`](tests/) — testes unitários para classificação, persistência e fluxos do bot.

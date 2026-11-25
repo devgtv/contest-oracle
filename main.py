@@ -1,3 +1,4 @@
+import io
 import logging
 import os
 import time
@@ -9,6 +10,7 @@ from discord import app_commands
 from discord.ext import tasks
 from dotenv import load_dotenv
 
+from calendar_export import export_calendar
 from codeforces import CodeforcesUnavailable, ContestFeed
 from contests import (
     DIVISION_COLORS,
@@ -443,6 +445,21 @@ async def nextcontest(interaction: discord.Interaction, division: app_commands.C
     contest, emoji = contests[0]
     embed = build_contest_embed(contest, emoji, title_prefix="⏭️ Next Upcoming Contest")
     await interaction.followup.send(embed=embed)
+
+
+@tree.command(name="calendar", description="Download upcoming contests as an iCalendar file")
+@app_commands.describe(division="Optional division filter")
+@app_commands.choices(division=DIVISION_CHOICES)
+async def calendar(interaction: discord.Interaction, division: app_commands.Choice[str] | None = None):
+    await interaction.response.defer(ephemeral=True)
+    contests = await query_contests(interaction, division.value if division else "all")
+    if not contests:
+        return
+    data = export_calendar(contests)
+    if data is None:
+        await interaction.followup.send("No confirmed start times to export.", ephemeral=True)
+        return
+    await interaction.followup.send(file=discord.File(io.BytesIO(data), filename="codeforces.ics"), ephemeral=True)
 
 
 # ===============================
