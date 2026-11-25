@@ -36,3 +36,27 @@ jobs:
         run: ruff format --check .
       - name: Tests
         run: pytest
+
+  container:
+    runs-on: ubuntu-latest
+    env:
+      DISCORD_TOKEN: ci-placeholder
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the runtime image
+        run: docker compose build bot
+      - name: Verify non-root startup imports and volume permissions
+        run: |
+          docker compose run --rm -T bot python - <<'PY'
+          import os
+          import main
+          from storage import load_json_dict, save_json_dict
+
+          assert os.getuid() != 0
+          main.load_state()
+          probe = main.DATA_DIR / "probe.json"
+          save_json_dict(probe, {"check": True})
+          assert load_json_dict(probe) == {"check": True}
+          PY
