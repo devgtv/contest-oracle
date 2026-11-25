@@ -65,7 +65,7 @@ Variáveis suportadas:
 
 ### 3. Instale e rode
 
-Requer **Python 3.10+**.
+Requer **Python 3.10+**. O CI verifica as versões 3.10 a 3.15.
 
 ```bash
 python3 -m venv .venv
