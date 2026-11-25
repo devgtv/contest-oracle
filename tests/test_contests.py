@@ -35,6 +35,13 @@ def test_classify_unclassified():
     assert classify_contest("Codeforces Round 1") is None
     assert classify_contest("") is None
     assert classify_contest("ICPC World Finals 2026") is None
+    assert classify_contest("Round (Div. 20)") is None
+
+
+def test_classify_division_spelling_variants():
+    assert classify_contest("Educational Round (rated for DIV.2)") == "🔵"
+    assert classify_contest("Round (Division 3)") == "🟢"
+    assert classify_contest("Round (div 4)") == "🟡"
 
 
 def test_filter_upcoming_only_before_and_classified():

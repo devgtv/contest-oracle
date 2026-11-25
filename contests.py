@@ -7,21 +7,19 @@ unit-tested without a running bot.
 from __future__ import annotations
 
 import datetime
+import re
 
 REACTION_EMOJIS = ["🔵", "🟢", "🟡"]
 ROLE_NAMES = {"🔵": "Div 1/2", "🟢": "Div 3", "🟡": "Div 4"}
 DIVISION_COLORS = {"🔵": 0x3498DB, "🟢": 0x2ECC71, "🟡": 0xF1C40F}
+_DIVISION = re.compile(r"\bdiv(?:ision)?\.?\s*([1-4])\b", re.IGNORECASE)
+_DIVISION_EMOJI = {"1": "🔵", "2": "🔵", "3": "🟢", "4": "🟡"}
 
 
 def classify_contest(name: str) -> str | None:
     """Map a contest name to its reaction emoji, or None if not classified."""
-    if "Div. 1" in name or "Div. 2" in name or "Div. 1 + Div. 2" in name:
-        return "🔵"
-    if "Div. 3" in name:
-        return "🟢"
-    if "Div. 4" in name:
-        return "🟡"
-    return None
+    match = _DIVISION.search(name)
+    return _DIVISION_EMOJI[match[1]] if match else None
 
 
 def filter_upcoming(contests: list[dict]) -> list[tuple[dict, str]]:
