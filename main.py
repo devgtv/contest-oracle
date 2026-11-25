@@ -62,11 +62,7 @@ def get_reminder_minutes() -> int:
 # ===============================
 # INTENTS
 # ===============================
-INTENTS = discord.Intents.default()
-INTENTS.guilds = True
-INTENTS.members = True
-INTENTS.message_content = True
-INTENTS.messages = True
+INTENTS = discord.Intents(guilds=True, guild_reactions=True)
 
 bot = discord.Client(intents=INTENTS)
 tree = app_commands.CommandTree(bot)

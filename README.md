@@ -31,13 +31,15 @@ Discord bot que avisa quando vai ter contest no **Codeforces**, com **reaction r
 ### 1. Crie o bot no Discord
 
 1. Acesse o [Developer Portal](https://discord.com/developers/applications) e crie uma aplicação.
-2. Em **Bot**, habilite **Server Members Intent** (necessário para reaction roles) e gere/copie o token.
+2. Em **Bot**, gere o token. Os *Privileged Gateway Intents* podem ficar desligados: o bot usa comandos slash e eventos de reação.
 3. Em **OAuth2 → URL Generator**, marque `bot` + `applications.commands` e selecione estas permissões:
+   - `View Channels`
    - `Send Messages`
    - `Embed Links`
    - `Add Reactions`
+   - `Read Message History`
    - `Manage Roles`
-4. Use a URL gerada para adicionar o bot ao seu servidor.
+4. Use a URL para adicionar o bot e posicione o cargo dele **acima** dos cargos de divisão. Para que a menção também envie uma notificação, os cargos precisam ser mencionáveis ou o bot precisa de permissão de menção no canal de alertas.
 
 ### 2. Configure o ambiente
 
