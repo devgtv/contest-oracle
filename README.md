@@ -81,6 +81,7 @@ pytest
 ## 🧠 Estrutura do projeto
 
 - [`main.py`](main.py) — cliente Discord, comandos slash, loop de verificação e eventos de reação.
+- [`codeforces.py`](codeforces.py) — cliente HTTP assíncrono da agenda do Codeforces. Uma falha da API é sinalizada nos comandos; não é exibida como agenda vazia.
 - [`contests.py`](contests.py) — módulo puro para classificação de divisões, filtragem de lembretes, ordenação e formatação.
 - [`storage.py`](storage.py) — leitura e escrita atômica (UTF-8) dos arquivos JSON de estado.
 - [`tests/`](tests/) — testes unitários para classificação, persistência e fluxos do bot.

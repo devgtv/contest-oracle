@@ -25,11 +25,24 @@ def classify_contest(name: str) -> str | None:
 def filter_upcoming(contests: list[dict]) -> list[tuple[dict, str]]:
     """Keep only classified contests whose phase is BEFORE."""
     upcoming = []
+    seen = set()
     for contest in contests:
-        if contest.get("phase") != "BEFORE":
+        if not isinstance(contest, dict) or contest.get("phase") != "BEFORE":
             continue
-        emoji = classify_contest(contest.get("name", ""))
+        contest_id = contest.get("id")
+        if type(contest_id) is not int or contest_id <= 0 or contest_id in seen:
+            continue
+        name = contest.get("name")
+        if not isinstance(name, str):
+            continue
+        if any(
+            contest.get(key) is not None and type(contest[key]) is not int
+            for key in ("startTimeSeconds", "durationSeconds")
+        ):
+            continue
+        emoji = classify_contest(name)
         if emoji is not None:
+            seen.add(contest_id)
             upcoming.append((contest, emoji))
     return upcoming
 

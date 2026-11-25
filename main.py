@@ -1,15 +1,15 @@
-import asyncio
 import logging
 import os
 import time
 from pathlib import Path
 
+import aiohttp
 import discord
-import requests
 from discord import app_commands
 from discord.ext import tasks
 from dotenv import load_dotenv
 
+from codeforces import CodeforcesUnavailable, ContestFeed
 from contests import (
     DIVISION_COLORS,
     REACTION_EMOJIS,
@@ -17,11 +17,9 @@ from contests import (
     contest_url,
     filter_by_division,
     filter_reminders_due,
-    filter_upcoming,
     format_contest_list_description,
     format_discord_timestamp,
     format_duration,
-    sort_by_start_time,
 )
 from storage import load_json_dict, save_json_dict
 
@@ -64,7 +62,20 @@ def get_reminder_minutes() -> int:
 # ===============================
 INTENTS = discord.Intents(guilds=True, guild_reactions=True)
 
-bot = discord.Client(intents=INTENTS)
+
+class OracleClient(discord.Client):
+    feed: ContestFeed
+
+    async def setup_hook(self) -> None:
+        self.feed = ContestFeed(aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)))
+
+    async def close(self) -> None:
+        if hasattr(self, "feed"):
+            await self.feed.close()
+        await super().close()
+
+
+bot = OracleClient(intents=INTENTS)
 tree = app_commands.CommandTree(bot)
 
 # ===============================
@@ -156,27 +167,20 @@ async def resolve_guild_role_id(guild: discord.Guild, emoji: str) -> int | None:
 
 
 # ===============================
-# Fetch Codeforces contests
+# Query the shared schedule for a slash command
 # ===============================
-def fetch_codeforces_contests():
-    url = "https://codeforces.com/api/contest.list?gym=false"
+async def query_contests(interaction: discord.Interaction, division: str) -> list[tuple[dict, str]]:
     try:
-        res = requests.get(url, timeout=15)
-        res.raise_for_status()
-        payload = res.json()
-    except (requests.RequestException, ValueError) as e:
-        log.error("Error fetching contests: %s", e)
+        upcoming = await bot.feed.upcoming()
+    except CodeforcesUnavailable as exc:
+        log.warning("%s", exc)
+        await interaction.followup.send("Codeforces is temporarily unavailable. Please try again shortly.")
         return []
 
-    if payload.get("status") != "OK":
-        log.error("Codeforces API returned a non-OK status: %s", payload.get("status"))
-        return []
-
-    contests = payload.get("result") or []
-    upcoming = filter_upcoming(contests)
-
-    log.info("Upcoming contests found: %s", len(upcoming))
-    return upcoming
+    contests = filter_by_division(upcoming, division)
+    if not contests:
+        await interaction.followup.send("No upcoming contests found for the selected division.")
+    return contests
 
 
 # ===============================
@@ -294,7 +298,13 @@ async def notify_guild(
 @tasks.loop(minutes=10)
 async def check_contests():
     log.info("===== Checking contests =====")
-    contests = sort_by_start_time(await asyncio.to_thread(fetch_codeforces_contests))
+    if not SERVER_CHANNELS:
+        return
+    try:
+        contests = await bot.feed.upcoming()
+    except CodeforcesUnavailable as exc:
+        log.warning("%s", exc)
+        return
 
     for guild_id, channel_id in list(SERVER_CHANNELS.items()):
         try:
@@ -376,10 +386,8 @@ async def listdivs(interaction: discord.Interaction, division: app_commands.Choi
     log.info("[%s] Command /listdivs called (guild id %s, division=%s)", guild_label, guild_id, selected)
     await interaction.response.defer(ephemeral=False)
 
-    contests = filter_by_division(sort_by_start_time(await asyncio.to_thread(fetch_codeforces_contests)), selected)
-
+    contests = await query_contests(interaction, selected)
     if not contests:
-        await interaction.followup.send("No upcoming contests found for the selected division.")
         return
 
     description, shown = format_contest_list_description(contests, max_items=10)
@@ -407,9 +415,8 @@ async def nextcontest(interaction: discord.Interaction, division: app_commands.C
     log.info("[%s] Command /nextcontest called (guild id %s, division=%s)", guild_label, guild_id, selected)
     await interaction.response.defer(ephemeral=False)
 
-    contests = filter_by_division(sort_by_start_time(await asyncio.to_thread(fetch_codeforces_contests)), selected)
+    contests = await query_contests(interaction, selected)
     if not contests:
-        await interaction.followup.send("No upcoming contests found for the selected division.")
         return
 
     contest, emoji = contests[0]

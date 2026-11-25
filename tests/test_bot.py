@@ -4,7 +4,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
-import requests
 
 import main
 
@@ -25,37 +24,15 @@ def isolated_bot_state(tmp_path, monkeypatch):
     main.ROLE_IDS.clear()
 
 
-def test_fetch_codeforces_contests_success(monkeypatch):
-    fake_response = MagicMock()
-    fake_response.json.return_value = {
-        "status": "OK",
-        "result": [
-            {"id": 1, "name": "Codeforces Round 100 (Div. 2)", "phase": "BEFORE", "startTimeSeconds": 2000},
-            {"id": 2, "name": "Codeforces Round 99 (Div. 3)", "phase": "FINISHED", "startTimeSeconds": 1000},
-            {"id": 3, "name": "ICPC Finals", "phase": "BEFORE", "startTimeSeconds": 3000},
-        ],
-    }
-    monkeypatch.setattr(main.requests, "get", MagicMock(return_value=fake_response))
-
-    upcoming = main.fetch_codeforces_contests()
-    assert len(upcoming) == 1
-    assert upcoming[0][0]["id"] == 1
-    assert upcoming[0][1] == "🔵"
-
-
-def test_fetch_codeforces_contests_handles_errors(monkeypatch):
-    monkeypatch.setattr(main.requests, "get", MagicMock(side_effect=requests.Timeout("timeout")))
-    assert main.fetch_codeforces_contests() == []
-
-    bad_status = MagicMock()
-    bad_status.json.return_value = {"status": "FAILED"}
-    monkeypatch.setattr(main.requests, "get", MagicMock(return_value=bad_status))
-    assert main.fetch_codeforces_contests() == []
-
-    bad_json = MagicMock()
-    bad_json.json.side_effect = ValueError("invalid json")
-    monkeypatch.setattr(main.requests, "get", MagicMock(return_value=bad_json))
-    assert main.fetch_codeforces_contests() == []
+def test_unavailable_schedule_is_not_reported_as_empty(monkeypatch):
+    feed = SimpleNamespace(upcoming=AsyncMock(side_effect=main.CodeforcesUnavailable("offline")))
+    monkeypatch.setattr(main.bot, "feed", feed, raising=False)
+    interaction = MagicMock()
+    interaction.response.defer = AsyncMock()
+    interaction.followup.send = AsyncMock()
+    asyncio.run(main.nextcontest.callback(interaction))
+    interaction.followup.send.assert_awaited_once()
+    assert "unavailable" in interaction.followup.send.await_args.args[0]
 
 
 def test_get_reminder_minutes(monkeypatch):
