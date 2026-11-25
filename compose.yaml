@@ -1,0 +1,14 @@
+services:
+  bot:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:?Defina DISCORD_TOKEN no .env}
+      REMINDER_MINUTES: ${REMINDER_MINUTES:-60}
+    volumes:
+      - state:/data
+
+volumes:
+  state:
+    name: contest-oracle-data

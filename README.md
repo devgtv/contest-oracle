@@ -87,6 +87,15 @@ docker run -d --name contest-oracle --restart unless-stopped --env-file .env \
   -e DATA_DIR=/data -v contest-oracle-data:/data contest-oracle
 ```
 
+Com **Docker Compose**, o mesmo volume é configurado automaticamente:
+
+```bash
+docker compose up -d --build
+docker compose logs -f bot
+```
+
+Use apenas uma instância por token para evitar alertas duplicados. `docker compose down` preserva o volume; se migrar de uma instalação Python, copie os JSONs de `DATA_DIR` para o volume com o bot parado.
+
 ### Desenvolvimento
 
 ```bash
