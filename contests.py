@@ -35,7 +35,9 @@ def filter_upcoming(contests: list[dict]) -> list[tuple[dict, str]]:
 
 
 def sort_by_start_time(contests: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
-    return sorted(contests, key=lambda x: x[0].get("startTimeSeconds") or 0)
+    return sorted(
+        contests, key=lambda entry: (entry[0].get("startTimeSeconds") is None, entry[0].get("startTimeSeconds"))
+    )
 
 
 def contest_url(contest: dict) -> str:

@@ -100,7 +100,7 @@ def test_missing_start_time_fallbacks():
     assert format_discord_timestamp(contest) == "TBA"
     assert contest_url(contest) == "https://codeforces.com/contest/99"
     sorted_list = sort_by_start_time([(make_contest(cid=1, start=200), "🔵"), (contest, "🔵")])
-    assert [c["id"] for c, _ in sorted_list] == [99, 1]
+    assert [c["id"] for c, _ in sorted_list] == [1, 99]
 
 
 def test_filter_reminders_due_boundaries():
