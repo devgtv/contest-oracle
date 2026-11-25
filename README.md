@@ -15,6 +15,7 @@ Discord bot que avisa quando vai ter contest no **Codeforces**, com **reaction r
   - 🟢 `Div 3`
   - 🟡 `Div 4`
 - **Consultas sob demanda**: `/listdivs` (com filtro opcional por divisão) e `/nextcontest` para conferir rapidamente os próximos contests.
+  Os comandos e alertas compartilham a agenda por até cinco minutos. Um round deixa de aparecer assim que começa, mesmo que a agenda ainda esteja em cache.
 
 ## 🧩 Comandos
 
