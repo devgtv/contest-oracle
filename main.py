@@ -542,6 +542,17 @@ async def setchannel(interaction: discord.Interaction, channel: discord.TextChan
     await interaction.response.send_message(f"Notification channel set to {channel.mention}!", ephemeral=True)
 
 
+@tree.command(name="unsetchannel", description="Pause alerts in this server without deleting its history")
+@app_commands.default_permissions(administrator=True)
+@app_commands.guild_only()
+async def unsetchannel(interaction: discord.Interaction):
+    if str(interaction.guild_id) not in SERVER_CHANNELS:
+        await interaction.response.send_message("Alerts are already paused.", ephemeral=True)
+        return
+    if await update_alert_channel(interaction, None):
+        await interaction.response.send_message("Alerts paused. Use `/setchannel` to resume.", ephemeral=True)
+
+
 # ===============================
 # Add/remove reaction events
 # ===============================

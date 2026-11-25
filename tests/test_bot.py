@@ -109,6 +109,17 @@ def test_setchannel_keeps_working_channel_until_replacement_is_usable(tmp_path):
     assert main.SERVER_CHANNELS["10"] == 30
 
 
+def test_unsetchannel_preserves_history_and_other_guilds():
+    main.SERVER_CHANNELS.update({"10": 20, "11": 21})
+    main.SENT_CONTESTS["10"] = [42]
+    main.save_sent_contests()
+    interaction = SimpleNamespace(guild_id=10, response=SimpleNamespace(send_message=AsyncMock()))
+    asyncio.run(main.unsetchannel.callback(interaction))
+    main.load_state()
+    assert main.SERVER_CHANNELS == {"11": 21}
+    assert main.SENT_CONTESTS == {"10": [42]}
+
+
 def _make_mock_guild(guild_id=10, channel_id=20, roles=None):
     channel = MagicMock()
     channel.id = channel_id
