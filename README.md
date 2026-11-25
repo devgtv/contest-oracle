@@ -77,6 +77,16 @@ python main.py
 O estado do bot (canais, contests anunciados, lembretes enviados e mensagens de reação) é persistido atomicamente em arquivos `.json` na pasta configurada em `DATA_DIR`.
 Se um arquivo estiver corrompido, o bot interrompe a inicialização e indica o caminho. Restaure esse arquivo de um backup ou corrija o JSON antes de reiniciar; assim o histórico não é sobrescrito e alertas antigos não são reenviados por engano.
 
+### Rodar em contêiner
+
+A imagem executa o bot como usuário sem privilégios e salva o estado em `/data`. Para usar Docker com o `.env` acima:
+
+```bash
+docker build -t contest-oracle .
+docker run -d --name contest-oracle --restart unless-stopped --env-file .env \
+  -e DATA_DIR=/data -v contest-oracle-data:/data contest-oracle
+```
+
 ### Desenvolvimento
 
 ```bash
