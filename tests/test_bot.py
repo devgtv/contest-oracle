@@ -35,6 +35,25 @@ def test_unavailable_schedule_is_not_reported_as_empty(monkeypatch):
     assert "unavailable" in interaction.followup.send.await_args.args[0]
 
 
+def test_sync_failure_and_reconnect_do_not_interrupt_polling(monkeypatch):
+    sync = AsyncMock(side_effect=discord.HTTPException(MagicMock(status=503, reason="offline"), "failed"))
+    start = MagicMock()
+    monkeypatch.setattr(main.tree, "sync", sync)
+    monkeypatch.setattr(main.check_contests, "start", start)
+    client = main.OracleClient(intents=main.INTENTS)
+
+    async def run():
+        async with client:
+            await client.setup_hook()
+            await main.on_ready()
+            await main.on_ready()
+        assert client.feed.session.closed
+
+    asyncio.run(run())
+    start.assert_called_once()
+    sync.assert_awaited_once()
+
+
 def test_get_reminder_minutes(monkeypatch):
     monkeypatch.delenv("REMINDER_MINUTES", raising=False)
     assert main.get_reminder_minutes() == 60

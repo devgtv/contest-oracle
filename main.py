@@ -68,8 +68,14 @@ class OracleClient(discord.Client):
 
     async def setup_hook(self) -> None:
         self.feed = ContestFeed(aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)))
+        try:
+            await tree.sync()
+        except discord.HTTPException:
+            log.exception("Could not sync slash commands; configured alerts will still run.")
+        check_contests.start()
 
     async def close(self) -> None:
+        check_contests.cancel()
         if hasattr(self, "feed"):
             await self.feed.close()
         await super().close()
@@ -308,6 +314,11 @@ async def check_contests():
             await notify_guild(guild_id, channel_id, contests)
         except Exception:
             log.exception("Error while notifying guild %s", guild_id)
+
+
+@check_contests.before_loop
+async def wait_for_guilds():
+    await bot.wait_until_ready()
 
 
 # ===============================
@@ -559,24 +570,6 @@ async def on_guild_join(guild: discord.Guild):
 @bot.event
 async def on_ready():
     log.info("Bot connected as %s", bot.user)
-
-    # on_ready can fire again on reconnects — only bootstrap once.
-    if getattr(bot, "_bootstrap_done", False):
-        return
-
-    # Automatically creates roles if they don't exist.
-    for guild in bot.guilds:
-        log.info("Initializing roles on server: %s (%s)", guild.name, guild.id)
-        try:
-            await ensure_guild_roles(guild)
-        except discord.HTTPException as e:
-            log.warning("[%s] Could not initialize roles on startup: %s", guild.name, e)
-
-    await tree.sync()
-    if not check_contests.is_running():
-        check_contests.start()
-    log.info("Contest check loop started.")
-    bot._bootstrap_done = True
 
 
 def main() -> None:
