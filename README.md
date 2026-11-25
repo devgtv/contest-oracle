@@ -8,7 +8,7 @@ Discord bot que avisa quando vai ter contest no **Codeforces**, com **reaction r
 
 ## ✨ Funcionalidades
 
-- **Notificação automática**: a cada 10 minutos o bot consulta a API do Codeforces e publica os próximos contests em embeds no canal configurado, com horário no fuso local do usuário (`<t:...:F>`), contagem regressiva e duração.
+- **Notificação automática**: a cada minuto o bot verifica quais anúncios e lembretes estão pendentes e os publica no canal configurado, com horário no fuso local do usuário (`<t:...:F>`), contagem regressiva e duração.
 - **Lembrete pré-contest**: envia um alerta automático antes do início do contest (padrão: `60` minutos, configurável via `REMINDER_MINUTES`, ou `0` para desativar).
 - **Reaction roles por divisão**: membros reagem às reações para escolher de quais divisões querem receber alertas, e o bot cria os cargos automaticamente.
   - 🔵 `Div 1/2`

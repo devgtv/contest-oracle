@@ -298,9 +298,8 @@ async def notify_guild(
         save_sent_reminders()
 
 
-@tasks.loop(minutes=10)
+@tasks.loop(minutes=1)
 async def check_contests():
-    log.info("===== Checking contests =====")
     if not SERVER_CHANNELS:
         return
     try:
