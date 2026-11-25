@@ -23,7 +23,7 @@ from contests import (
     format_duration,
     in_reminder_window,
 )
-from storage import StateFileError, is_id, is_id_list, load_guild_dict, save_json_dict, set_guild_value
+from storage import StateFileError, is_id, is_id_list, is_start_map, load_guild_dict, save_json_dict, set_guild_value
 
 # ===============================
 # Logging
@@ -45,6 +45,7 @@ SENT_CONTESTS_FILE = "sent_contests.json"
 SENT_REMINDERS_FILE = "sent_reminders.json"
 REACTION_MESSAGES_FILE = "reaction_messages.json"
 REMINDER_SETTINGS_FILE = "reminder_settings.json"
+CONTEST_STARTS_FILE = "contest_starts.json"
 DEFAULT_REMINDER_MINUTES = 60
 MAX_GUILD_REMINDER = 7 * 24 * 60
 
@@ -98,6 +99,7 @@ SENT_CONTESTS: dict[str, list[int]] = {}
 SENT_REMINDERS: dict[str, list[int]] = {}
 REACTION_MESSAGES: dict[str, int] = {}
 REMINDER_SETTINGS: dict[str, int] = {}
+CONTEST_STARTS: dict[str, dict[str, int]] = {}
 
 
 def load_state(data_dir: Path | None = None) -> None:
@@ -108,6 +110,7 @@ def load_state(data_dir: Path | None = None) -> None:
         (SENT_CONTESTS, load_guild_dict(base / SENT_CONTESTS_FILE, is_id_list)),
         (SENT_REMINDERS, load_guild_dict(base / SENT_REMINDERS_FILE, is_id_list)),
         (REACTION_MESSAGES, load_guild_dict(base / REACTION_MESSAGES_FILE, is_id)),
+        (CONTEST_STARTS, load_guild_dict(base / CONTEST_STARTS_FILE, is_start_map)),
         (
             REMINDER_SETTINGS,
             load_guild_dict(base / REMINDER_SETTINGS_FILE, lambda m: type(m) is int and 0 <= m <= MAX_GUILD_REMINDER),
@@ -244,15 +247,28 @@ async def notify_guild(
     reminded = set(SENT_REMINDERS.get(guild_key, []))
     current_ts = int(time.time()) if now_ts is None else now_ts
     lead_minutes = get_reminder_minutes(guild_key) if reminder_minutes is None else reminder_minutes
+    known_starts = CONTEST_STARTS.get(guild_key, {})
+    active = {str(contest["id"]) for contest, _ in contests}
+    next_starts = {key: ts for key, ts in known_starts.items() if key in active or ts > current_ts}
 
     for contest, emoji in contests:
         contest_id = contest["id"]
-        due = in_reminder_window(contest.get("startTimeSeconds"), current_ts, lead_minutes)
+        key = str(contest_id)
+        start = contest.get("startTimeSeconds")
+        if start is not None and start <= current_ts:
+            continue
+        previous = known_starts.get(key)
+        changed = previous is not None and start is not None and start != previous
+        due = in_reminder_window(start, current_ts, lead_minutes)
         if contest_id not in announced:
             description = "📢 New Contest Detected!"
+        elif changed:
+            description = f"🗓️ Contest rescheduled! Previously <t:{previous}:F>."
         elif due and contest_id not in reminded:
             description = f"⏰ Contest starting soon ({format_discord_timestamp(contest, 'R')})!"
         else:
+            if start is not None:
+                next_starts[key] = start  # Silently seed the baseline for existing installations.
             continue
 
         role_id = await resolve_guild_role_id(guild, emoji)
@@ -266,6 +282,8 @@ async def notify_guild(
             log.warning("[%s] Failed to send notice for contest %s: %s", guild.name, contest_id, e)
             continue
         log.info("[%s] Sent notice for contest %s to %s", guild.name, contest_id, channel.name)
+        if start is not None:
+            next_starts[key] = start
         if contest_id not in announced:
             announced.add(contest_id)
             SENT_CONTESTS.setdefault(guild_key, []).append(contest_id)
@@ -274,6 +292,13 @@ async def notify_guild(
             reminded.add(contest_id)
             SENT_REMINDERS.setdefault(guild_key, []).append(contest_id)
             save_sent_reminders()
+        elif changed and not due and contest_id in reminded:
+            reminded.remove(contest_id)
+            SENT_REMINDERS[guild_key].remove(contest_id)
+            save_sent_reminders()
+
+    if next_starts != known_starts:
+        set_guild_value(DATA_DIR / CONTEST_STARTS_FILE, CONTEST_STARTS, guild_key, next_starts or None)
 
 
 @tasks.loop(minutes=1)

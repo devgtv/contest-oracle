@@ -17,6 +17,7 @@ def isolated_bot_state(tmp_path, monkeypatch):
     main.REACTION_MESSAGES.clear()
     main.ROLE_IDS.clear()
     main.REMINDER_SETTINGS.clear()
+    main.CONTEST_STARTS.clear()
     yield
     main.SERVER_CHANNELS.clear()
     main.SENT_CONTESTS.clear()
@@ -24,6 +25,7 @@ def isolated_bot_state(tmp_path, monkeypatch):
     main.REACTION_MESSAGES.clear()
     main.ROLE_IDS.clear()
     main.REMINDER_SETTINGS.clear()
+    main.CONTEST_STARTS.clear()
 
 
 def test_unavailable_schedule_is_not_reported_as_empty(monkeypatch):
@@ -198,6 +200,50 @@ def test_failed_announcement_is_retried_before_any_reminder(monkeypatch):
     assert channel.send.await_count == 2
     assert all("New Contest" in call.kwargs["embed"].description for call in channel.send.await_args_list)
     assert main.SENT_CONTESTS["10"] == main.SENT_REMINDERS["10"] == [42]
+
+
+def test_postponed_round_rearms_reminder_without_repeating_schedule_notice(monkeypatch):
+    guild, channel = _make_mock_guild(roles=[_role(101, "Div 1/2")])
+    monkeypatch.setattr(main.bot, "get_guild", lambda _: guild)
+    contest = {"id": 42, "name": "Round (Div. 2)", "startTimeSeconds": 1600}
+
+    def poll(now):
+        asyncio.run(main.notify_guild("10", 20, [(contest, "🔵")], now_ts=now, reminder_minutes=10))
+
+    poll(1000)  # The announcement already counted as the reminder.
+    contest["startTimeSeconds"] = 4000
+    poll(1060)
+    main.load_state()
+    poll(1120)
+    poll(3400)
+    poll(3460)
+    notes = [call.kwargs["embed"].description for call in channel.send.await_args_list]
+    assert len(notes) == 3
+    assert "New Contest" in notes[0]
+    assert "rescheduled" in notes[1] and "<t:1600:F>" in notes[1]
+    assert "starting soon" in notes[2] and "<t:4000:R>" in notes[2]
+
+
+def test_legacy_history_seeds_silently_and_failed_reschedule_is_retried(monkeypatch):
+    guild, channel = _make_mock_guild(roles=[_role(101, "Div 1/2")])
+    monkeypatch.setattr(main.bot, "get_guild", lambda _: guild)
+    main.SENT_CONTESTS["10"] = [42]
+    contest = {"id": 42, "name": "Round (Div. 2)", "startTimeSeconds": 5000}
+
+    def poll():
+        asyncio.run(main.notify_guild("10", 20, [(contest, "🔵")], now_ts=1000, reminder_minutes=10))
+
+    poll()
+    channel.send.assert_not_awaited()
+    contest["startTimeSeconds"] = 1500
+    channel.send.side_effect = [discord.HTTPException(MagicMock(status=503, reason="offline"), "failed"), None]
+    poll()
+    assert main.CONTEST_STARTS["10"]["42"] == 5000
+    poll()
+    poll()
+    assert channel.send.await_count == 2
+    assert main.CONTEST_STARTS["10"]["42"] == 1500
+    assert main.SENT_REMINDERS["10"] == [42]
 
 
 def test_reaction_role_add_and_remove_with_uncached_member(monkeypatch):
