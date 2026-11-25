@@ -16,12 +16,14 @@ def isolated_bot_state(tmp_path, monkeypatch):
     main.SENT_REMINDERS.clear()
     main.REACTION_MESSAGES.clear()
     main.ROLE_IDS.clear()
+    main.REMINDER_SETTINGS.clear()
     yield
     main.SERVER_CHANNELS.clear()
     main.SENT_CONTESTS.clear()
     main.SENT_REMINDERS.clear()
     main.REACTION_MESSAGES.clear()
     main.ROLE_IDS.clear()
+    main.REMINDER_SETTINGS.clear()
 
 
 def test_unavailable_schedule_is_not_reported_as_empty(monkeypatch):
@@ -75,6 +77,21 @@ def test_bad_history_does_not_partially_replace_loaded_state(tmp_path):
     with pytest.raises(main.StateFileError, match=main.SENT_CONTESTS_FILE):
         main.load_state(tmp_path)
     assert main.SERVER_CHANNELS == {"10": 20}
+
+
+def test_server_reminder_override_survives_restart_and_can_return_to_default(monkeypatch):
+    monkeypatch.setenv("REMINDER_MINUTES", "45")
+    interaction = SimpleNamespace(guild_id=10, response=SimpleNamespace(send_message=AsyncMock()))
+    asyncio.run(main.setreminder.callback(interaction, 0))
+    main.REMINDER_SETTINGS.clear()
+    main.load_state()
+    assert main.get_reminder_minutes("10") == 0
+    assert main.get_reminder_minutes("20") == 45
+    asyncio.run(main.setreminder.callback(interaction, 15))
+    assert main.get_reminder_minutes("10") == 15
+    asyncio.run(main.setreminder.callback(interaction))
+    main.load_state()
+    assert main.get_reminder_minutes("10") == 45
 
 
 def _make_mock_guild(guild_id=10, channel_id=20, roles=None):

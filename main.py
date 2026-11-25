@@ -21,7 +21,7 @@ from contests import (
     format_discord_timestamp,
     format_duration,
 )
-from storage import StateFileError, is_id, is_id_list, load_guild_dict, save_json_dict
+from storage import StateFileError, is_id, is_id_list, load_guild_dict, save_json_dict, set_guild_value
 
 # ===============================
 # Logging
@@ -42,10 +42,14 @@ SERVER_CHANNELS_FILE = "server_channels.json"
 SENT_CONTESTS_FILE = "sent_contests.json"
 SENT_REMINDERS_FILE = "sent_reminders.json"
 REACTION_MESSAGES_FILE = "reaction_messages.json"
+REMINDER_SETTINGS_FILE = "reminder_settings.json"
 DEFAULT_REMINDER_MINUTES = 60
+MAX_GUILD_REMINDER = 7 * 24 * 60
 
 
-def get_reminder_minutes() -> int:
+def get_reminder_minutes(guild_key: str | None = None) -> int:
+    if guild_key is not None and guild_key in REMINDER_SETTINGS:
+        return REMINDER_SETTINGS[guild_key]
     raw = os.environ.get("REMINDER_MINUTES", str(DEFAULT_REMINDER_MINUTES)).strip()
     if not raw:
         return DEFAULT_REMINDER_MINUTES
@@ -91,6 +95,7 @@ SERVER_CHANNELS: dict[str, int] = {}
 SENT_CONTESTS: dict[str, list[int]] = {}
 SENT_REMINDERS: dict[str, list[int]] = {}
 REACTION_MESSAGES: dict[str, int] = {}
+REMINDER_SETTINGS: dict[str, int] = {}
 
 
 def load_state(data_dir: Path | None = None) -> None:
@@ -101,6 +106,10 @@ def load_state(data_dir: Path | None = None) -> None:
         (SENT_CONTESTS, load_guild_dict(base / SENT_CONTESTS_FILE, is_id_list)),
         (SENT_REMINDERS, load_guild_dict(base / SENT_REMINDERS_FILE, is_id_list)),
         (REACTION_MESSAGES, load_guild_dict(base / REACTION_MESSAGES_FILE, is_id)),
+        (
+            REMINDER_SETTINGS,
+            load_guild_dict(base / REMINDER_SETTINGS_FILE, lambda m: type(m) is int and 0 <= m <= MAX_GUILD_REMINDER),
+        ),
     ]
     for target, data in loaded:
         target.clear()
@@ -230,7 +239,7 @@ async def notify_guild(
     sent_for_server = SENT_CONTESTS.get(guild_key, [])
     reminded_for_server = SENT_REMINDERS.get(guild_key, [])
     current_ts = int(time.time()) if now_ts is None else now_ts
-    lead_minutes = get_reminder_minutes() if reminder_minutes is None else reminder_minutes
+    lead_minutes = get_reminder_minutes(guild_key) if reminder_minutes is None else reminder_minutes
     previously_announced = set(sent_for_server)
 
     for c, emoji in contests:
@@ -455,8 +464,9 @@ async def status(interaction: discord.Interaction):
         role = discord.utils.get(guild.roles, name=role_name)
         role_lines.append(f"{emoji} {role.mention}" if role else f"{emoji} `{role_name}` (missing)")
 
-    reminder_mins = get_reminder_minutes()
+    reminder_mins = get_reminder_minutes(guild_key)
     reminder_value = f"{reminder_mins} min before start" if reminder_mins > 0 else "Disabled"
+    reminder_value += " (server override)" if guild_key in REMINDER_SETTINGS else " (default)"
 
     announced_count = len(SENT_CONTESTS.get(guild_key, []))
     reminded_count = len(SENT_REMINDERS.get(guild_key, []))
@@ -472,6 +482,28 @@ async def status(interaction: discord.Interaction):
         inline=False,
     )
     await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+@tree.command(name="setreminder", description="Customize the reminder lead time for this server")
+@app_commands.default_permissions(administrator=True)
+@app_commands.guild_only()
+@app_commands.describe(minutes="Minutes before start (0 disables); omit to restore the bot default")
+async def setreminder(
+    interaction: discord.Interaction, minutes: app_commands.Range[int, 0, MAX_GUILD_REMINDER] | None = None
+):
+    guild_key = str(interaction.guild_id)
+    try:
+        set_guild_value(DATA_DIR / REMINDER_SETTINGS_FILE, REMINDER_SETTINGS, guild_key, minutes)
+    except OSError:
+        log.exception("Could not save reminder settings for guild %s", guild_key)
+        await interaction.response.send_message(
+            "Could not save the reminder setting. Please try again.", ephemeral=True
+        )
+        return
+    effective = get_reminder_minutes(guild_key)
+    result = f"{effective} min before start" if effective else "disabled"
+    source = "Bot default restored" if minutes is None else "Server reminder updated"
+    await interaction.response.send_message(f"{source}: {result}.", ephemeral=True)
 
 
 # ===============================

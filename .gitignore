@@ -14,6 +14,7 @@ venv/
 server_channels.json
 sent_contests.json
 sent_reminders.json
+reminder_settings.json
 reaction_messages.json
 
 # Editors / OS

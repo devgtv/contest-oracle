@@ -22,6 +22,7 @@ Discord bot que avisa quando vai ter contest no **Codeforces**, com **reaction r
 | Comando | Perfil | Descrição |
 | --- | --- | --- |
 | `/setchannel #canal` | Administrador | Define o canal onde os alertas serão enviados. |
+| `/setreminder [minutes]` | Administrador | Ajusta a antecedência neste servidor (1 a 10.080 minutos). `0` desliga os lembretes; sem argumento, volta ao padrão `REMINDER_MINUTES`. |
 | `/reactionrole` | Administrador | Cria/garante os cargos e publica a mensagem de reaction roles. |
 | `/status` | Administrador | Mostra canal configurado, mensagem de reações, cargos, lembrete e histórico do servidor. |
 | `/listdivs [division]` | Todos | Lista os próximos contests em embed, com filtro opcional por divisão. |

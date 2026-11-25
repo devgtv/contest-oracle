@@ -48,6 +48,18 @@ def is_id_list(value: Any) -> bool:
     return isinstance(value, list) and all(is_id(item) for item in value)
 
 
+def set_guild_value(path: Path, settings: dict[str, int], guild: str, value: int | None) -> None:
+    """Publish a settings change in memory only after the new file is durable."""
+    updated = settings.copy()
+    if value is None:
+        updated.pop(guild, None)
+    else:
+        updated[guild] = value
+    save_json_dict(path, updated)
+    settings.clear()
+    settings.update(updated)
+
+
 def save_json_dict(path: Path, data: dict[str, Any]) -> None:
     """Atomically write *data* as formatted UTF-8 JSON to *path*."""
     path.parent.mkdir(parents=True, exist_ok=True)
