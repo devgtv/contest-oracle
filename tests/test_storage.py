@@ -1,26 +1,21 @@
 import json
 
-from storage import load_json_dict, save_json_dict
+import pytest
+
+from storage import StateFileError, load_json_dict, save_json_dict
 
 
 def test_load_missing_returns_empty(tmp_path):
     assert load_json_dict(tmp_path / "missing.json") == {}
 
 
-def test_load_empty_or_corrupted_returns_empty(tmp_path):
-    empty_file = tmp_path / "empty.json"
-    empty_file.write_text("   \n", encoding="utf-8")
-    assert load_json_dict(empty_file) == {}
-
-    corrupt_file = tmp_path / "corrupt.json"
-    corrupt_file.write_text("{not valid json", encoding="utf-8")
-    assert load_json_dict(corrupt_file) == {}
-
-
-def test_load_non_dict_json_returns_empty(tmp_path):
-    list_file = tmp_path / "list.json"
-    list_file.write_text("[1, 2, 3]", encoding="utf-8")
-    assert load_json_dict(list_file) == {}
+@pytest.mark.parametrize("contents", [b" \n", b"{not valid json", b"[1, 2, 3]", b"\xff"])
+def test_existing_invalid_state_is_preserved_and_reported(tmp_path, contents):
+    path = tmp_path / "history.json"
+    path.write_bytes(contents)
+    with pytest.raises(StateFileError, match="history.json"):
+        load_json_dict(path)
+    assert path.read_bytes() == contents
 
 
 def test_save_and_load_roundtrip_utf8(tmp_path):

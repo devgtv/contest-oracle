@@ -49,6 +49,15 @@ def test_get_reminder_minutes(monkeypatch):
     assert main.get_reminder_minutes() == 60
 
 
+def test_bad_history_does_not_partially_replace_loaded_state(tmp_path):
+    main.SERVER_CHANNELS["10"] = 20
+    (tmp_path / main.SERVER_CHANNELS_FILE).write_text('{"10": 999}')
+    (tmp_path / main.SENT_CONTESTS_FILE).write_text('{"10": "42"}')
+    with pytest.raises(main.StateFileError, match=main.SENT_CONTESTS_FILE):
+        main.load_state(tmp_path)
+    assert main.SERVER_CHANNELS == {"10": 20}
+
+
 def _make_mock_guild(guild_id=10, channel_id=20, roles=None):
     channel = MagicMock()
     channel.id = channel_id

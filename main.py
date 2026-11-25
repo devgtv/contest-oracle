@@ -21,7 +21,7 @@ from contests import (
     format_discord_timestamp,
     format_duration,
 )
-from storage import load_json_dict, save_json_dict
+from storage import StateFileError, is_id, is_id_list, load_guild_dict, save_json_dict
 
 # ===============================
 # Logging
@@ -90,17 +90,15 @@ REACTION_MESSAGES: dict[str, int] = {}
 def load_state(data_dir: Path | None = None) -> None:
     """Load persistent state files from *data_dir* (defaults to DATA_DIR)."""
     base = data_dir if data_dir is not None else DATA_DIR
-    SERVER_CHANNELS.clear()
-    SERVER_CHANNELS.update(load_json_dict(base / SERVER_CHANNELS_FILE))
-
-    SENT_CONTESTS.clear()
-    SENT_CONTESTS.update(load_json_dict(base / SENT_CONTESTS_FILE))
-
-    SENT_REMINDERS.clear()
-    SENT_REMINDERS.update(load_json_dict(base / SENT_REMINDERS_FILE))
-
-    REACTION_MESSAGES.clear()
-    REACTION_MESSAGES.update(load_json_dict(base / REACTION_MESSAGES_FILE))
+    loaded = [
+        (SERVER_CHANNELS, load_guild_dict(base / SERVER_CHANNELS_FILE, is_id)),
+        (SENT_CONTESTS, load_guild_dict(base / SENT_CONTESTS_FILE, is_id_list)),
+        (SENT_REMINDERS, load_guild_dict(base / SENT_REMINDERS_FILE, is_id_list)),
+        (REACTION_MESSAGES, load_guild_dict(base / REACTION_MESSAGES_FILE, is_id)),
+    ]
+    for target, data in loaded:
+        target.clear()
+        target.update(data)
 
 
 def save_server_channels(data_dir: Path | None = None) -> None:
@@ -585,7 +583,10 @@ def main() -> None:
     global DATA_DIR
     load_dotenv()
     DATA_DIR = Path(os.environ.get("DATA_DIR", "."))
-    load_state(DATA_DIR)
+    try:
+        load_state(DATA_DIR)
+    except StateFileError as exc:
+        raise SystemExit(f"{exc}. Repair the file or restore a backup before starting Contest Oracle.") from exc
 
     token = os.environ.get("DISCORD_TOKEN", "").strip()
     if not token:

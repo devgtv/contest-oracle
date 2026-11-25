@@ -4,39 +4,48 @@ from __future__ import annotations
 
 import contextlib
 import json
-import logging
 import os
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-log = logging.getLogger("contest_oracle.storage")
+
+class StateFileError(ValueError):
+    """An existing state file cannot be used safely."""
 
 
 def load_json_dict(path: Path) -> dict[str, Any]:
-    """Load a JSON object from *path*, returning ``{}`` if missing or invalid."""
-    if not path.exists():
-        return {}
+    """Only a missing file represents empty state; never discard unreadable history."""
     try:
-        raw = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        log.warning("Failed to read %s: %s", path, exc)
+        with path.open(encoding="utf-8") as source:
+            data = json.load(source)
+    except FileNotFoundError:
         return {}
-
-    if not raw.strip():
-        return {}
-
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        log.warning("Corrupted JSON in %s (%s); starting with empty state.", path, exc)
-        return {}
+    except (OSError, ValueError) as exc:
+        raise StateFileError(f"Cannot read {path}: {exc}") from exc
 
     if not isinstance(data, dict):
-        log.warning("Expected JSON object in %s, got %s; starting with empty state.", path, type(data).__name__)
-        return {}
-
+        raise StateFileError(f"Expected a JSON object in {path}")
     return data
+
+
+def load_guild_dict(path: Path, valid_value: Callable[[Any], bool]) -> dict[str, Any]:
+    data = load_json_dict(path)
+    for guild, value in data.items():
+        if not (
+            guild.isascii() and guild.isdecimal() and 1 <= len(guild) <= 20 and guild[0] != "0" and valid_value(value)
+        ):
+            raise StateFileError(f"Invalid entry for guild {guild!r} in {path}")
+    return data
+
+
+def is_id(value: Any) -> bool:
+    return type(value) is int and value > 0
+
+
+def is_id_list(value: Any) -> bool:
+    return isinstance(value, list) and all(is_id(item) for item in value)
 
 
 def save_json_dict(path: Path, data: dict[str, Any]) -> None:
