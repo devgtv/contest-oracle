@@ -111,6 +111,20 @@ def test_notify_guild_continues_on_send_failure(monkeypatch):
     assert main.SENT_CONTESTS["10"] == [2]
 
 
+def test_failed_announcement_is_retried_before_any_reminder(monkeypatch):
+    role = SimpleNamespace(id=101, name="Div 1/2")
+    guild, channel = _make_mock_guild(roles=[role])
+    monkeypatch.setattr(main.bot, "get_guild", lambda _: guild)
+    channel.send.side_effect = [discord.HTTPException(MagicMock(status=503, reason="offline"), "failed"), None]
+    contests = [({"id": 42, "name": "Round (Div. 2)", "startTimeSeconds": 1300}, "🔵")]
+
+    for now in (1000, 1060, 1120):
+        asyncio.run(main.notify_guild("10", 20, contests, now_ts=now, reminder_minutes=10))
+    assert channel.send.await_count == 2
+    assert all("New Contest" in call.kwargs["embed"].description for call in channel.send.await_args_list)
+    assert main.SENT_CONTESTS["10"] == main.SENT_REMINDERS["10"] == [42]
+
+
 def test_reaction_role_add_and_remove_with_uncached_member(monkeypatch):
     role_blue = SimpleNamespace(id=101, name="Div 1/2")
     guild, _ = _make_mock_guild(roles=[role_blue])

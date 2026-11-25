@@ -227,7 +227,7 @@ async def notify_guild(
     reminded_for_server = SENT_REMINDERS.get(guild_key, [])
     current_ts = int(time.time()) if now_ts is None else now_ts
     lead_minutes = get_reminder_minutes() if reminder_minutes is None else reminder_minutes
-    newly_announced: set[int] = set()
+    previously_announced = set(sent_for_server)
 
     for c, emoji in contests:
         contest_id = c["id"]
@@ -252,7 +252,6 @@ async def notify_guild(
         sent_for_server.append(contest_id)
         SENT_CONTESTS[guild_key] = sent_for_server
         save_sent_contests()
-        newly_announced.add(contest_id)
 
         start_ts = c.get("startTimeSeconds")
         if (
@@ -268,7 +267,7 @@ async def notify_guild(
     due_reminders = filter_reminders_due(contests, current_ts, lead_minutes, reminded_for_server)
     for c, emoji in due_reminders:
         contest_id = c["id"]
-        if contest_id in newly_announced:
+        if contest_id not in previously_announced:
             continue
 
         role_id = await resolve_guild_role_id(guild, emoji)
