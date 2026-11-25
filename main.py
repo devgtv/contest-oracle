@@ -18,10 +18,10 @@ from contests import (
     ROLE_NAMES,
     contest_url,
     filter_by_division,
-    filter_reminders_due,
     format_contest_list_description,
     format_discord_timestamp,
     format_duration,
+    in_reminder_window,
 )
 from storage import StateFileError, is_id, is_id_list, load_guild_dict, save_json_dict, set_guild_value
 
@@ -240,75 +240,40 @@ async def notify_guild(
         return
 
     guild_key = str(guild_id)
-    sent_for_server = SENT_CONTESTS.get(guild_key, [])
-    reminded_for_server = SENT_REMINDERS.get(guild_key, [])
+    announced = set(SENT_CONTESTS.get(guild_key, []))
+    reminded = set(SENT_REMINDERS.get(guild_key, []))
     current_ts = int(time.time()) if now_ts is None else now_ts
     lead_minutes = get_reminder_minutes(guild_key) if reminder_minutes is None else reminder_minutes
-    previously_announced = set(sent_for_server)
 
-    for c, emoji in contests:
-        contest_id = c["id"]
-        if contest_id in sent_for_server:
+    for contest, emoji in contests:
+        contest_id = contest["id"]
+        due = in_reminder_window(contest.get("startTimeSeconds"), current_ts, lead_minutes)
+        if contest_id not in announced:
+            description = "📢 New Contest Detected!"
+        elif due and contest_id not in reminded:
+            description = f"⏰ Contest starting soon ({format_discord_timestamp(contest, 'R')})!"
+        else:
             continue
 
         role_id = await resolve_guild_role_id(guild, emoji)
-        content = f"<@&{role_id}>" if role_id else None
-        embed = build_contest_embed(c, emoji)
-
-        log.info("[%s] Sending contest: %s to channel: %s", guild.name, c["name"], channel.name)
         try:
             await channel.send(
-                content=content,
-                embed=embed,
+                content=f"<@&{role_id}>" if role_id else None,
+                embed=build_contest_embed(contest, emoji, title_prefix=description),
                 allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
             )
         except discord.HTTPException as e:
-            log.warning("[%s] Failed to send contest %s: %s", guild.name, contest_id, e)
+            log.warning("[%s] Failed to send notice for contest %s: %s", guild.name, contest_id, e)
             continue
-
-        sent_for_server.append(contest_id)
-        SENT_CONTESTS[guild_key] = sent_for_server
-        save_sent_contests()
-
-        start_ts = c.get("startTimeSeconds")
-        if (
-            lead_minutes > 0
-            and start_ts is not None
-            and 0 < (start_ts - current_ts) <= lead_minutes * 60
-            and contest_id not in reminded_for_server
-        ):
-            reminded_for_server.append(contest_id)
-            SENT_REMINDERS[guild_key] = reminded_for_server
+        log.info("[%s] Sent notice for contest %s to %s", guild.name, contest_id, channel.name)
+        if contest_id not in announced:
+            announced.add(contest_id)
+            SENT_CONTESTS.setdefault(guild_key, []).append(contest_id)
+            save_sent_contests()
+        if due and contest_id not in reminded:
+            reminded.add(contest_id)
+            SENT_REMINDERS.setdefault(guild_key, []).append(contest_id)
             save_sent_reminders()
-
-    due_reminders = filter_reminders_due(contests, current_ts, lead_minutes, reminded_for_server)
-    for c, emoji in due_reminders:
-        contest_id = c["id"]
-        if contest_id not in previously_announced:
-            continue
-
-        role_id = await resolve_guild_role_id(guild, emoji)
-        content = f"<@&{role_id}>" if role_id else None
-        embed = build_contest_embed(
-            c,
-            emoji,
-            title_prefix=f"⏰ Contest starting soon ({format_discord_timestamp(c, 'R')})!",
-        )
-
-        log.info("[%s] Sending reminder for contest: %s to channel: %s", guild.name, c["name"], channel.name)
-        try:
-            await channel.send(
-                content=content,
-                embed=embed,
-                allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
-            )
-        except discord.HTTPException as e:
-            log.warning("[%s] Failed to send reminder for contest %s: %s", guild.name, contest_id, e)
-            continue
-
-        reminded_for_server.append(contest_id)
-        SENT_REMINDERS[guild_key] = reminded_for_server
-        save_sent_reminders()
 
 
 @tasks.loop(minutes=1)

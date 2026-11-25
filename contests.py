@@ -133,6 +133,10 @@ def format_contest_list_description(
     return "\n".join(chunks), len(chunks)
 
 
+def in_reminder_window(start_ts: int | None, now_ts: int, reminder_minutes: int) -> bool:
+    return start_ts is not None and 0 < start_ts - now_ts <= reminder_minutes * 60
+
+
 def filter_reminders_due(
     contests: list[tuple[dict, str]],
     now_ts: int,
@@ -143,7 +147,6 @@ def filter_reminders_due(
     if reminder_minutes <= 0:
         return []
 
-    window_seconds = reminder_minutes * 60
     reminded_ids = set(already_reminded)
     due: list[tuple[dict, str]] = []
     for contest, emoji in contests:
@@ -151,7 +154,6 @@ def filter_reminders_due(
         start_ts = contest.get("startTimeSeconds")
         if contest_id is None or start_ts is None or contest_id in reminded_ids:
             continue
-        seconds_until = start_ts - now_ts
-        if 0 < seconds_until <= window_seconds:
+        if in_reminder_window(start_ts, now_ts, reminder_minutes):
             due.append((contest, emoji))
     return due
