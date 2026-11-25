@@ -94,6 +94,21 @@ def test_server_reminder_override_survives_restart_and_can_return_to_default(mon
     assert main.get_reminder_minutes("10") == 45
 
 
+def test_setchannel_keeps_working_channel_until_replacement_is_usable(tmp_path):
+    main.SERVER_CHANNELS["10"] = 20
+    guild, replacement = _make_mock_guild(channel_id=30)
+    replacement.guild = guild
+    interaction = SimpleNamespace(guild=guild, guild_id=guild.id, response=SimpleNamespace(send_message=AsyncMock()))
+    replacement.permissions_for.return_value = discord.Permissions(view_channel=True, send_messages=True)
+    asyncio.run(main.setchannel.callback(interaction, replacement))
+    assert "Embed Links" in interaction.response.send_message.await_args.args[0]
+    assert main.SERVER_CHANNELS["10"] == 20
+    replacement.permissions_for.return_value.embed_links = True
+    asyncio.run(main.setchannel.callback(interaction, replacement))
+    main.load_state(tmp_path)
+    assert main.SERVER_CHANNELS["10"] == 30
+
+
 def _make_mock_guild(guild_id=10, channel_id=20, roles=None):
     channel = MagicMock()
     channel.id = channel_id

@@ -116,11 +116,6 @@ def load_state(data_dir: Path | None = None) -> None:
         target.update(data)
 
 
-def save_server_channels(data_dir: Path | None = None) -> None:
-    base = data_dir if data_dir is not None else DATA_DIR
-    save_json_dict(base / SERVER_CHANNELS_FILE, SERVER_CHANNELS)
-
-
 def save_sent_contests(data_dir: Path | None = None) -> None:
     base = data_dir if data_dir is not None else DATA_DIR
     save_json_dict(base / SENT_CONTESTS_FILE, SENT_CONTESTS)
@@ -509,18 +504,41 @@ async def setreminder(
 # ===============================
 # Command /setchannel
 # ===============================
+async def update_alert_channel(interaction: discord.Interaction, channel_id: int | None) -> bool:
+    try:
+        set_guild_value(DATA_DIR / SERVER_CHANNELS_FILE, SERVER_CHANNELS, str(interaction.guild_id), channel_id)
+    except OSError:
+        log.exception("Could not save alert channel for guild %s", interaction.guild_id)
+        await interaction.response.send_message("Could not save the alert channel. Please try again.", ephemeral=True)
+        return False
+    return True
+
+
 @tree.command(name="setchannel", description="Sets the Codeforces notification channel")
 @app_commands.default_permissions(administrator=True)
 @app_commands.guild_only()
 async def setchannel(interaction: discord.Interaction, channel: discord.TextChannel):
-    if interaction.guild is None:
+    guild = interaction.guild
+    if guild is None:
         await interaction.response.send_message("This command can only be used inside a server.", ephemeral=True)
         return
 
-    SERVER_CHANNELS[str(interaction.guild.id)] = channel.id
-    save_server_channels()
-    log.info("[%s] Command /setchannel called (guild id %s)", interaction.guild.name, interaction.guild.id)
-    log.info("[%s] Notification channel set to: %s (%s)", interaction.guild.name, channel.name, channel.id)
+    if guild.me is None or channel.guild.id != guild.id:
+        await interaction.response.send_message(
+            "Could not verify access to that channel in this server.", ephemeral=True
+        )
+        return
+    permissions = channel.permissions_for(guild.me)
+    required = ("view_channel", "send_messages", "embed_links")
+    missing = [name.replace("_", " ").title() for name in required if not getattr(permissions, name)]
+    if missing:
+        await interaction.response.send_message(
+            f"Missing permissions in {channel.mention}: {', '.join(missing)}.", ephemeral=True
+        )
+        return
+    if not await update_alert_channel(interaction, channel.id):
+        return
+    log.info("[%s] Notification channel set to: %s (%s)", guild.name, channel.name, channel.id)
     await interaction.response.send_message(f"Notification channel set to {channel.mention}!", ephemeral=True)
 
 
