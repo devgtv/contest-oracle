@@ -135,9 +135,13 @@ def _make_mock_guild(guild_id=10, channel_id=20, roles=None):
     return guild, channel
 
 
+def _role(role_id, name):
+    return SimpleNamespace(id=role_id, name=name, permissions=discord.Permissions.none(), is_assignable=lambda: True)
+
+
 def test_notify_guild_announces_and_reminds_without_double_ping(monkeypatch):
-    role_blue = SimpleNamespace(id=101, name="Div 1/2")
-    role_green = SimpleNamespace(id=102, name="Div 3")
+    role_blue = _role(101, "Div 1/2")
+    role_green = _role(102, "Div 3")
     guild, channel = _make_mock_guild(roles=[role_blue, role_green])
     main.ROLE_IDS["10"] = {"🔵": 101, "🟢": 102}
     monkeypatch.setattr(main.bot, "get_guild", MagicMock(return_value=guild))
@@ -165,7 +169,7 @@ def test_notify_guild_announces_and_reminds_without_double_ping(monkeypatch):
 
 
 def test_notify_guild_continues_on_send_failure(monkeypatch):
-    role_blue = SimpleNamespace(id=101, name="Div 1/2")
+    role_blue = _role(101, "Div 1/2")
     guild, channel = _make_mock_guild(roles=[role_blue])
     main.ROLE_IDS["10"] = {"🔵": 101}
     monkeypatch.setattr(main.bot, "get_guild", MagicMock(return_value=guild))
@@ -183,7 +187,7 @@ def test_notify_guild_continues_on_send_failure(monkeypatch):
 
 
 def test_failed_announcement_is_retried_before_any_reminder(monkeypatch):
-    role = SimpleNamespace(id=101, name="Div 1/2")
+    role = _role(101, "Div 1/2")
     guild, channel = _make_mock_guild(roles=[role])
     monkeypatch.setattr(main.bot, "get_guild", lambda _: guild)
     channel.send.side_effect = [discord.HTTPException(MagicMock(status=503, reason="offline"), "failed"), None]
@@ -197,7 +201,7 @@ def test_failed_announcement_is_retried_before_any_reminder(monkeypatch):
 
 
 def test_reaction_role_add_and_remove_with_uncached_member(monkeypatch):
-    role_blue = SimpleNamespace(id=101, name="Div 1/2")
+    role_blue = _role(101, "Div 1/2")
     guild, _ = _make_mock_guild(roles=[role_blue])
     main.ROLE_IDS["10"] = {"🔵": 101}
     main.REACTION_MESSAGES["10"] = 555
@@ -236,3 +240,12 @@ def test_reaction_role_add_and_remove_with_uncached_member(monkeypatch):
     )
     asyncio.run(main._handle_reaction_role(wrong_msg, add=True))
     assert member.add_roles.await_count == 1
+
+
+def test_cached_subscription_role_is_rechecked_if_its_permissions_change():
+    role = _role(101, "Div 1/2")
+    guild, _ = _make_mock_guild(roles=[role])
+    assert asyncio.run(main.resolve_guild_role_id(guild, "🔵")) == role.id
+    role.permissions.manage_messages = True
+    assert asyncio.run(main.resolve_guild_role_id(guild, "🔵")) is None
+    guild.create_role.assert_not_called()

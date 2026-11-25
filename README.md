@@ -43,6 +43,7 @@ Discord bot que avisa quando vai ter contest no **Codeforces**, com **reaction r
    - `Read Message History`
    - `Manage Roles`
 4. Use a URL para adicionar o bot e posicione o cargo dele **acima** dos cargos de divisão. Para que a menção também envie uma notificação, os cargos precisam ser mencionáveis ou o bot precisa de permissão de menção no canal de alertas.
+   Os cargos de divisão devem ser exclusivos para inscrições, sem permissões de servidor. Se já existir um cargo com o mesmo nome e permissões adicionais, `/reactionrole` indicará qual precisa de ajuste.
 
 ### 2. Configure o ambiente
 

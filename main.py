@@ -137,39 +137,46 @@ def save_reaction_messages(data_dir: Path | None = None) -> None:
 ROLE_IDS: dict[str, dict[str, int]] = {}
 
 
-async def ensure_guild_roles(guild: discord.Guild) -> dict[str, int]:
-    """Create (if missing) and return {emoji: role_id} for a guild."""
-    mapping: dict[str, int] = {}
-    for emoji, name in ROLE_NAMES.items():
-        role = discord.utils.get(guild.roles, name=name)
-        if role is None:
-            role = await guild.create_role(name=name)
-            log.info("[%s] Role created: %s (%s)", guild.name, role.name, role.id)
-        mapping[emoji] = role.id
-    ROLE_IDS[str(guild.id)] = mapping
-    return mapping
+class DivisionRoleUnavailable(Exception):
+    """A pre-existing division role cannot be used for self-service subscriptions."""
+
+
+def is_subscription_role(role: discord.Role) -> bool:
+    return role.permissions.value == 0 and role.is_assignable()
+
+
+async def get_division_role(guild: discord.Guild, emoji: str) -> discord.Role:
+    name = ROLE_NAMES[emoji]
+    mapping = ROLE_IDS.setdefault(str(guild.id), {})
+    cached = guild.get_role(mapping[emoji]) if emoji in mapping else None
+    if cached is not None and cached.name == name and is_subscription_role(cached):
+        return cached
+    matches = [role for role in guild.roles if role.name == name]
+    role = next((role for role in matches if is_subscription_role(role)), None)
+    if role is None:
+        if matches:
+            raise DivisionRoleUnavailable(
+                f"`{name}` must be an assignable role below the bot with no server permissions."
+            )
+        role = await guild.create_role(
+            name=name, permissions=discord.Permissions.none(), reason="Contest Oracle subscription"
+        )
+        log.info("[%s] Role created: %s (%s)", guild.name, role.name, role.id)
+    mapping[emoji] = role.id
+    return role
+
+
+async def ensure_guild_roles(guild: discord.Guild) -> None:
+    for emoji in ROLE_NAMES:
+        await get_division_role(guild, emoji)
 
 
 async def resolve_guild_role_id(guild: discord.Guild, emoji: str) -> int | None:
-    """Return cached role id for emoji in guild, looking up or creating if missing."""
-    guild_key = str(guild.id)
-    role_id = ROLE_IDS.get(guild_key, {}).get(emoji)
-    if role_id is not None and guild.get_role(role_id) is not None:
-        return role_id
-
-    role_name = ROLE_NAMES.get(emoji)
-    if role_name is None:
+    if emoji not in ROLE_NAMES:
         return None
-
-    role = discord.utils.get(guild.roles, name=role_name)
-    if role is not None:
-        ROLE_IDS.setdefault(guild_key, {})[emoji] = role.id
-        return role.id
-
     try:
-        mapping = await ensure_guild_roles(guild)
-        return mapping.get(emoji)
-    except discord.HTTPException as e:
+        return (await get_division_role(guild, emoji)).id
+    except (DivisionRoleUnavailable, discord.HTTPException) as e:
         log.warning("[%s] Could not resolve/create role for %s: %s", guild.name, emoji, e)
         return None
 
@@ -342,6 +349,9 @@ async def reactionrole(interaction: discord.Interaction):
 
     try:
         await ensure_guild_roles(guild)
+    except DivisionRoleUnavailable as exc:
+        await interaction.followup.send(str(exc), ephemeral=True)
+        return
     except discord.Forbidden:
         await interaction.followup.send(
             "Missing **Manage Roles** permission. Please grant it to the bot and try again.",
@@ -620,7 +630,7 @@ async def on_guild_join(guild: discord.Guild):
     log.info("Joined guild: %s (%s)", guild.name, guild.id)
     try:
         await ensure_guild_roles(guild)
-    except discord.HTTPException as e:
+    except (DivisionRoleUnavailable, discord.HTTPException) as e:
         log.warning("[%s] Could not initialize roles on join: %s", guild.name, e)
 
 
