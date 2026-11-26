@@ -6,7 +6,7 @@ from calendar_export import export_calendar
 
 
 def test_calendar_roundtrips_unicode_times_and_stable_ids():
-    title = "São Paulo, etapa 1;\n" + "競技 " * 40
+    title = "São Paulo, Stage 1;\n" + "🏆 " * 40
     contest = {"id": 42, "name": title, "startTimeSeconds": 1_800_000_000, "durationSeconds": 7200}
     events = export_calendar([(contest, "🔵"), ({"id": 43, "name": "TBA"}, "🟢")])
     assert events is not None
