@@ -4,7 +4,7 @@ services:
     init: true
     restart: unless-stopped
     environment:
-      DISCORD_TOKEN: ${DISCORD_TOKEN:?Defina DISCORD_TOKEN no .env}
+      DISCORD_TOKEN: ${DISCORD_TOKEN:?Set DISCORD_TOKEN in your .env file or export it in your shell}
       REMINDER_MINUTES: ${REMINDER_MINUTES:-60}
     volumes:
       - state:/data
